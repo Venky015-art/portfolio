@@ -13,7 +13,7 @@ Create a production bundle with `npm run build`; preview it with `npm run previe
 
 ## AI doubt assistant
 
-The assistant sends chat requests through the Netlify Function at `/.netlify/functions/doubt-agent`; choose a concept tutor, quizzer, study planner, or exam coach. These roles use the same FreeModel API integration with separate instructions and private conversation histories. The API key is only read by the function and must never be exposed as a `VITE_` variable. In Netlify, set `FREEMODEL_API_KEY` under the site's environment variables, then redeploy. The function uses `gpt-6-luna` by default; set `FREEMODEL_MODEL` to another model ID available to your key if needed.
+The assistant sends chat requests through the Netlify Function at `/.netlify/functions/doubt-agent`; choose a concept tutor, quizzer, study planner, or exam coach. These roles use Gemini with separate instructions and private conversation histories. Create your own Gemini API key in [Google AI Studio](https://aistudio.google.com/app/apikey) and add it to Netlify as `GEMINI_API_KEY`; never expose it as a `VITE_` variable. The function defaults to `gemini-3.5-flash-lite`; set `GEMINI_MODEL` to another model ID if needed. Gemini's free-tier availability and usage limits are subject to Google's current [pricing and terms](https://ai.google.dev/gemini-api/docs/pricing).
 
 ## App behavior
 

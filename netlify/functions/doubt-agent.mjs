@@ -17,9 +17,9 @@ export default async (request) => {
     return json({ error: 'Use POST to ask a question.' }, 405);
   }
 
-  const apiKey = process.env.FREEMODEL_API_KEY;
+  const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
-    return json({ error: 'The AI assistant is not configured yet. Add FREEMODEL_API_KEY to the Netlify site environment variables.' }, 503);
+    return json({ error: 'The AI assistant is not configured yet. Add GEMINI_API_KEY to the Netlify site environment variables.' }, 503);
   }
 
   let body;
@@ -49,17 +49,24 @@ export default async (request) => {
 
   let upstream;
   try {
-    upstream = await fetch('https://freemodel.in/v1/chat/completions', {
+    upstream = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite')}:generateContent`, {
       method: 'POST',
       headers: {
-        authorization: `Bearer ${apiKey}`,
+        'x-goog-api-key': apiKey,
         'content-type': 'application/json',
       },
       body: JSON.stringify({
-        model: process.env.FREEMODEL_MODEL || 'gpt-6-luna',
-        messages: [{ role: 'system', content: `${agentInstructions[body.agent]} ${safetyInstructions}` }, ...messages],
-        temperature: 0.3,
-        max_tokens: 700,
+        systemInstruction: {
+          parts: [{ text: `${agentInstructions[body.agent]} ${safetyInstructions}` }],
+        },
+        contents: messages.map((message) => ({
+          role: message.role === 'assistant' ? 'model' : 'user',
+          parts: [{ text: message.content }],
+        })),
+        generationConfig: {
+          temperature: 0.3,
+          maxOutputTokens: 700,
+        },
       }),
       signal: AbortSignal.timeout(30000),
     });
@@ -68,9 +75,9 @@ export default async (request) => {
   }
 
   if (!upstream.ok) {
-    console.error(`FreeModel request failed with status ${upstream.status}.`);
-    const error = upstream.status === 401 || upstream.status === 403
-      ? 'The AI service rejected its API key. Check FREEMODEL_API_KEY in Netlify.'
+    console.error(`Gemini API request failed with status ${upstream.status}.`);
+    const error = upstream.status === 400 || upstream.status === 401 || upstream.status === 403
+      ? 'Gemini rejected the API key or request. Check GEMINI_API_KEY and the configured model in Netlify.'
       : upstream.status === 429
         ? 'The AI service is busy or its request limit was reached. Please try again shortly.'
         : 'The AI service could not answer right now. Please try again.';
@@ -84,8 +91,12 @@ export default async (request) => {
     return json({ error: 'The AI service returned an unreadable response. Please try again.' }, 502);
   }
 
-  const answer = result.choices?.[0]?.message?.content;
-  if (typeof answer !== 'string' || !answer.trim()) {
+  const candidate = result.candidates?.[0];
+  if (candidate?.finishReason === 'SAFETY') {
+    return json({ error: 'Gemini could not answer that as phrased. Try rewording your question.' }, 422);
+  }
+  const answer = candidate?.content?.parts?.map((part) => part.text || '').join('').trim();
+  if (!answer) {
     return json({ error: 'The AI service returned an empty answer. Please try again.' }, 502);
   }
 
