@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { subjects, resources, questions, officialLinks, noteKinds, pyqYears, pyqPaperSets, pyqPdfUrl } from './data/study';
+import { subjects, resources, questions, officialLinks, noteKinds, pyqYears, pyqPaperSets, pyqPdfUrl, GATE_2027_EXAM_START } from './data/study';
 import { noteMaterials } from './data/notes';
 import { generateMockQuestionSet } from './data/mockTests';
 
@@ -151,7 +151,17 @@ function App() {
   };
   const setTarget = (targetRank) => setSaved((current) => ({ ...current, targetRank }));
   const setDailyGoal = (dailyGoal) => setSaved((current) => ({ ...current, dailyGoal: Math.max(1, Math.min(12, dailyGoal)) }));
-  const startTest = (test = 'Quick diagnostic') => setModal({ type: 'test', test, startedAt: Date.now(), index: 0, answers: {} });
+  const startTest = (test = 'Quick diagnostic') => {
+    const sequence = saved.mockSetSequence || 0;
+    const variantStart = saved.mockVariantCursor || 0;
+    const questionCount = test.includes('Full-length') ? 65 : 10;
+    setSaved((current) => ({
+      ...current,
+      mockSetSequence: Math.max(current.mockSetSequence || 0, sequence + 1),
+      mockVariantCursor: (current.mockVariantCursor || 0) + questionCount,
+    }));
+    setModal({ type: 'test', test, sequence, variantStart, startedAt: Date.now(), index: 0, answers: {} });
+  };
   const markSubjectComplete = (id) => {
     setSaved((current) => ({ ...current, completedSubjects: current.completedSubjects.includes(id) ? current.completedSubjects.filter((x) => x !== id) : [...current.completedSubjects, id] }));
   };
@@ -189,7 +199,7 @@ function App() {
         <footer className="app-footer"><span>Made for focused, free GATE ECE prep.</span><a href={officialLinks.syllabus} target="_blank" rel="noreferrer">Official GATE 2027 source <Icon name="external" size={13} /></a></footer>
       </main>
       <MobileNav view={view} onNavigate={navigate} />
-      {modal && <Modal modal={modal} saved={saved} onClose={() => setModal(null)} onStudyDone={(minutes) => { setSaved((current) => ({ ...current, studiedMinutes: current.studiedMinutes + minutes, studySessions: [...current.studySessions, { date: dayKey(new Date()), minutes }] })); setNotice(`${minutes} focused minutes added to your progress.`); setModal(null); }} onTestDone={(result) => { setSaved((current) => ({ ...current, tests: [result, ...current.tests].slice(0, 20), mockSetSequence: (current.mockSetSequence || 0) + 1, mockVariantCursor: (current.mockVariantCursor || 0) + result.total })); setModal({ type: 'result', result }); }} onNextTest={(test) => setModal({ type: 'test', test })} />}
+      {modal && <Modal modal={modal} saved={saved} onClose={() => setModal(null)} onStudyDone={(minutes) => { setSaved((current) => ({ ...current, studiedMinutes: current.studiedMinutes + minutes, studySessions: [...current.studySessions, { date: dayKey(new Date()), minutes }] })); setNotice(`${minutes} focused minutes added to your progress.`); setModal(null); }} onTestDone={(result) => { setSaved((current) => ({ ...current, tests: [result, ...current.tests].slice(0, 20) })); setModal({ type: 'result', result }); }} onNextTest={startTest} />}
       {notice && <div className="toast" role="status"><span className="toast-dot" />{notice}<button onClick={() => setNotice('')} aria-label="Dismiss"><Icon name="close" size={15} /></button></div>}
     </div>
   );
@@ -227,6 +237,7 @@ function HomeView({ saved, onNavigate, onStudy, onSubject, onNotice }) {
     </section>
 
     <div className="stats-grid"><StatCard icon="bolt" label="Study streak" value={`${streak} days`} note={streak ? 'Keep your daily rhythm' : 'Start a streak today'} tone="orange"/><StatCard icon="timer" label="Hours studied" value={`${Math.floor(saved.studiedMinutes / 60)}h ${saved.studiedMinutes % 60}m`} note={`This week · goal ${saved.dailyGoal*7}h`} tone="blue"/><StatCard icon="book" label="Subjects covered" value={`${doneCount} / ${subjects.length}`} note="Keep ticking them off" tone="purple"/><StatCard icon="chart" label="Mock accuracy" value={`${saved.tests[0]?.score ?? '—'}${saved.tests.length ? '%' : ''}`} note={saved.tests.length ? `${saved.tests.length} tests completed` : 'Take your first mock'} tone="green"/></div>
+    <ExamCountdown />
 
     <div className="home-columns">
       <section className="content-card continue-card"><div className="section-heading"><div><p className="eyebrow">PICK UP WHERE YOU LEFT OFF</p><h2>Continue learning</h2></div><button className="text-link" onClick={() => onNavigate('syllabus')}>All subjects <Icon name="arrow" size={14} /></button></div><div className="continue-subject"><div className="subject-orb orb-math">∫</div><div className="continue-copy"><span className="subject-kicker">ENGINEERING MATHEMATICS · 8 TOPICS</span><h3>Linear Algebra</h3><div className="progress-track"><i style={{width:'58%'}}/></div><small>58% complete <span>·</span> 22 min left</small></div><button className="round-arrow" onClick={() => onSubject('maths','syllabus')} aria-label="Continue Engineering Mathematics"><Icon name="arrow" size={17}/></button></div><div className="subject-shortcuts">{subjects.slice(1,4).map((item) => <button key={item.id} onClick={() => onSubject(item.id,'syllabus')}><span className={`mini-subject-icon tone-${item.tone}`}>{item.symbol}</span><span>{item.short}</span><span className="shortcut-progress">{item.progress}%</span></button>)}</div></section>
@@ -238,6 +249,34 @@ function HomeView({ saved, onNavigate, onStudy, onSubject, onNotice }) {
 
     <section className="video-strip"><div><span className="video-strip-icon"><Icon name="play" size={18}/></span><div><p className="eyebrow">CURATED, FREE & IN ENGLISH</p><h2>Good teachers. Zero paywall.</h2><p>Reputed channels, organised by subject so you can spend less time searching.</p></div></div><button className="button button-light" onClick={() => onNavigate('resources')}>Explore video library <Icon name="arrow" size={15}/></button></section>
   </>;
+}
+
+function ExamCountdown() {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const interval = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(interval);
+  }, []);
+
+  const secondsLeft = Math.max(0, Math.floor((Date.parse(GATE_2027_EXAM_START) - now) / 1000));
+  const units = [
+    { label: 'Days', value: Math.floor(secondsLeft / 86400) },
+    { label: 'Hours', value: Math.floor((secondsLeft % 86400) / 3600) },
+    { label: 'Minutes', value: Math.floor((secondsLeft % 3600) / 60) },
+    { label: 'Seconds', value: secondsLeft % 60 },
+  ];
+
+  return <section className="exam-countdown content-card">
+    <div className="exam-countdown-copy">
+      <span className="eyebrow">GATE 2027 · EXAM COUNTDOWN</span>
+      <h2>{secondsLeft ? 'Your exam day is getting closer.' : 'GATE 2027 examinations have started.'}</h2>
+      <p>Counting down to the first exam day, 6 February 2027. Your paper may be scheduled on another exam date.</p>
+      <a href={officialLinks.examDates} target="_blank" rel="noreferrer">View official exam dates <Icon name="external" size={13}/></a>
+    </div>
+    <div className="exam-countdown-units" role="timer" aria-label={units.map(({ value, label }) => `${value} ${label.toLowerCase()}`).join(', ')}>
+      {units.map(({ label, value }) => <div className="exam-countdown-unit" key={label}><strong>{String(value).padStart(2, '0')}</strong><span>{label}</span></div>)}
+    </div>
+  </section>;
 }
 
 function StatCard({ icon, label, value, note, tone }) { return <article className="stat-card"><div className={`stat-icon tone-bg-${tone}`}><Icon name={icon} size={17}/></div><div className="stat-main"><span>{label}</span><strong>{value}</strong><small>{note}</small></div><span className={`stat-spark spark-${tone}`}><i/><i/><i/><i/><i/><i/></span></article>; }
@@ -322,7 +361,7 @@ function PyqView({ saved, initialQuery, onBookmark, onTest }) {
 function TestsView({ saved, onStart }) {
   const testSubjects=['Digital Electronics','Analog Circuits','Signals & Systems','Communication Systems','Control Systems','Network Theory','Electronic Devices','Engineering Mathematics'];
   const latest=saved.tests[0];
-  return <><PageHeading eyebrow="BUILT FOR EXAM DAY" title="Practice with a purpose." copy="Choose a subject or full-length test built from recurring PYQ topics. Each completed attempt unlocks a fresh set." action={<span className="free-badge">✳ NO PAYWALL. EVER.</span>} />
+  return <><PageHeading eyebrow="BUILT FOR EXAM DAY" title="Practice with a purpose." copy="Choose a subject or full-length test built from recurring PYQ topics. Every attempt starts with a fresh set." action={<span className="free-badge">✳ NO PAYWALL. EVER.</span>} />
     <section className="full-mock-banner"><div className="mock-banner-art"><span>65</span><i>Q</i></div><div className="mock-banner-content"><span className="eyebrow">THE FULL EXPERIENCE</span><h2>Full-length GATE mock</h2><p>Three hours. Sixty-five questions. A calm, focused exam environment.</p><div className="mock-specs"><span><Icon name="timer" size={14}/> 3 hours</span><span><Icon name="bolt" size={14}/> Negative marking</span><span><Icon name="chart" size={14}/> Detailed analysis</span><span><Icon name="check" size={14}/> Auto-submit</span></div></div><button className="button button-primary" onClick={()=>onStart('Full-length mock')}>Start full mock <Icon name="arrow" size={15}/></button><div className="mock-banner-grid"/></section>
     <div className="tests-layout"><section className="content-card subject-tests-card"><div className="section-heading"><div><p className="eyebrow">SHORT ON TIME?</p><h2>Subject tests</h2></div><span className="test-duration-label">10 QUESTIONS · 20 MIN</span></div><p className="section-intro">Zero in on one subject, build confidence, and get quick feedback.</p><div className="test-subject-grid">{testSubjects.map((name,index)=>{const item=subjects.find((x)=>x.name===name)||subjects.find((x)=>x.short.startsWith(name.split(' ')[0].slice(0,2).toUpperCase()));return <button className="test-subject" key={name} onClick={()=>onStart(`${name} subject test`)}><span className={`mini-subject-icon tone-${item?.tone||'blue'}`}>{item?.symbol||'∿'}</span><span><strong>{name}</strong><small>10 questions · mixed difficulty</small></span><span className="test-arrow"><Icon name="arrow" size={14}/></span></button>;})}</div></section>
       <aside className="content-card recent-test-card"><div className="section-heading"><div><p className="eyebrow">KEEP YOUR EDGE</p><h2>Recent attempts</h2></div><span className="history-icon"><Icon name="chart" size={16}/></span></div>{saved.tests.length===0?<div className="no-attempts"><span className="empty-ring"><Icon name="timer" size={20}/></span><strong>Your first score is a starting point.</strong><p>Take a quick diagnostic to see where you are today.</p><button className="text-link" onClick={()=>onStart('Quick diagnostic')}>Start a quick test <Icon name="arrow" size={13}/></button></div>:<div className="recent-test-content"><div className="recent-score"><strong>{latest.score}%</strong><span>latest accuracy</span><small>{latest.name} · {latest.date}</small></div><div className="recent-insights"><span><b>{latest.correct}</b> correct</span><span><b>{latest.wrong}</b> to review</span><span><b>{latest.duration}</b> used</span></div><button className="button button-outline full-button" onClick={()=>onStart('Quick diagnostic')}>Take another test <Icon name="arrow" size={14}/></button></div>}</aside></div>
@@ -418,8 +457,9 @@ function StudyModal({subject,onClose,onDone}) {
 }
 
 function TestModal({modal,saved,onClose,onDone}) {
-  const sequence=saved.mockSetSequence||0;
-  const {questions:testQuestions,total,fullLength:full}=generateMockQuestionSet(modal.test,{sequence,variantStart:saved.mockVariantCursor||0});
+  const sequence=modal.sequence ?? (saved.mockSetSequence||0);
+  const variantStart=modal.variantStart ?? (saved.mockVariantCursor||0);
+  const {questions:testQuestions,total,fullLength:full}=generateMockQuestionSet(modal.test,{sequence,variantStart});
   const [index,setIndex]=useState(0);
   const [answers,setAnswers]=useState({});
   const [elapsed,setElapsed]=useState(0);

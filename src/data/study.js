@@ -1,11 +1,14 @@
 export const officialLinks = {
   syllabus: 'https://gate2027.iitm.ac.in/static/doc/GATE2027_Syllabus/EC_GATE2027_Syllabus.pdf',
   syllabusPage: 'https://gate2027.iitm.ac.in/exam_papers_and_syllabus',
+  examDates: 'https://gate2027.iitm.ac.in/important_dates',
   papers2026: 'https://gate2026.iitg.ac.in/QPs-answer-keys.html',
   archive: 'https://gate2026.iitg.ac.in/download.html',
   papers2025: 'https://gate2025.iitr.ac.in/download.html',
   pyqPdfArchive: 'https://pdf.questions.examgoal.com/past-years/year-wise/gate/gate-ece',
 };
+
+export const GATE_2027_EXAM_START = '2027-02-06T00:00:00+05:30';
 
 const paperSets = {
   2017: ['Set 2', 'Set 1'],
