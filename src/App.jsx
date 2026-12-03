@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { subjects, resources, questions, officialLinks, noteKinds, pyqYears, pyqPaperSets, pyqPdfUrl } from './data/study';
+import { subjects, resources, questions, officialLinks, noteKinds, pyqYears, pyqPaperSets, pyqPdfUrl, GATE_2027_EXAM_START } from './data/study';
 import { noteMaterials } from './data/notes';
 import { generateMockQuestionSet } from './data/mockTests';
 import { FormulaBook, MistakeNotebook, RevisionPlanner, SettingsView, TutorView } from './components/StudyTools';
@@ -7,6 +7,13 @@ import { FormulaBook, MistakeNotebook, RevisionPlanner, SettingsView, TutorView 
 const NAV_GROUPS = [
   { label: 'Workspace', items: [{ id: 'home', label: 'Overview', icon: 'grid' }, { id: 'syllabus', label: 'Syllabus', icon: 'book' }, { id: 'notes', label: 'Free notes', icon: 'file' }, { id: 'resources', label: 'Video library', icon: 'play' }] },
   { label: 'Practice', items: [{ id: 'pyq', label: 'PYQ explorer', icon: 'search' }, { id: 'tests', label: 'Mock tests', icon: 'timer' }, { id: 'mistakes', label: 'Mistake notebook', icon: 'file' }, { id: 'formulas', label: 'Formula book', icon: 'book' }, { id: 'tutor', label: 'AI study tutor', icon: 'user' }, { id: 'planner', label: 'Study planner', icon: 'calendar' }, { id: 'revision', label: 'Revision schedule', icon: 'calendar' }, { id: 'progress', label: 'My progress', icon: 'chart' }, { id: 'settings', label: 'Settings', icon: 'user' }] },
+];
+
+const STUDY_AGENTS = [
+  { id: 'tutor', label: 'Concept tutor', description: 'Clear, step-by-step explanations.' },
+  { id: 'quizzer', label: 'Quiz me', description: 'One practice question at a time.' },
+  { id: 'planner', label: 'Study planner', description: 'Build a practical revision plan.' },
+  { id: 'exam-coach', label: 'Exam coach', description: 'Strategies for time and accuracy.' },
 ];
 
 const INITIAL_STATE = {
@@ -185,7 +192,17 @@ function App() {
   };
   const setTarget = (targetRank) => setSaved((current) => ({ ...current, targetRank }));
   const setDailyGoal = (dailyGoal) => setSaved((current) => ({ ...current, dailyGoal: Math.max(1, Math.min(12, dailyGoal)) }));
-  const startTest = (test = 'Quick diagnostic', testQuestions = null) => setModal({ type: 'test', test, questions: testQuestions, startedAt: Date.now(), index: 0, answers: {} });
+  const startTest = (test = 'Quick diagnostic', testQuestions = null) => {
+    const sequence = saved.mockSetSequence || 0;
+    const variantStart = saved.mockVariantCursor || 0;
+    const questionCount = testQuestions?.length ?? (test.includes('Full-length') || test.includes('65-question practice simulation') ? 65 : 10);
+    setSaved((current) => ({
+      ...current,
+      mockSetSequence: Math.max(current.mockSetSequence || 0, sequence + 1),
+      mockVariantCursor: (current.mockVariantCursor || 0) + questionCount,
+    }));
+    setModal({ type: 'test', test, questions: testQuestions, sequence, variantStart, startedAt: Date.now(), index: 0, answers: {} });
+  };
   const addRevisionCard = (type, id, title, subjectId, topic) => {
     const key = `${type}:${id}`;
     setSaved((current) => current.revisionCards.some((card) => card.id === key)
@@ -230,11 +247,11 @@ function App() {
         if (revisionIndex < 0) revisionCards.push(revision);
         else revisionCards[revisionIndex] = { ...revisionCards[revisionIndex], ...revision };
       });
-      return { ...current, tests: [{ ...result, attemptId }, ...current.tests].slice(0, 20), mistakes: mistakes.slice(0, 200), revisionCards, mockSetSequence: (current.mockSetSequence || 0) + 1, mockVariantCursor: (current.mockVariantCursor || 0) + result.total };
+      return { ...current, tests: [{ ...result, attemptId }, ...current.tests].slice(0, 20), mistakes: mistakes.slice(0, 200), revisionCards };
     });
     setModal({ type: 'result', result: { ...result, attemptId } });
   };
-  const reattemptMistake = (mistake) => setModal({ type: 'test', test: `${mistake.subject} mistake reattempt`, questions: [{ ...mistake, id: mistake.id, answer: mistake.answer }], startedAt: Date.now() });
+  const reattemptMistake = (mistake) => setModal({ type: 'test', test: `${mistake.subject} mistake reattempt`, questions: [{ ...mistake, id: mistake.id, answer: mistake.answer }], sequence: saved.mockSetSequence || 0, variantStart: saved.mockVariantCursor || 0, startedAt: Date.now() });
   const markSubjectComplete = (id) => {
     setSaved((current) => ({ ...current, completedSubjects: current.completedSubjects.includes(id) ? current.completedSubjects.filter((x) => x !== id) : [...current.completedSubjects, id] }));
   };
@@ -319,7 +336,8 @@ function App() {
         <footer className="app-footer"><span>Made for focused, free GATE ECE prep.</span><a href={officialLinks.syllabus} target="_blank" rel="noreferrer">Official GATE 2027 source <Icon name="external" size={13} /></a></footer>
       </main>
       <MobileNav view={view} onNavigate={navigate} />
-      {modal && <Modal modal={modal} saved={saved} onClose={() => setModal(null)} onStudyDone={(minutes) => { setSaved((current) => ({ ...current, studiedMinutes: current.studiedMinutes + minutes, studySessions: [...current.studySessions, { date: dayKey(new Date()), minutes, subjectId: modal.subjectId, topic: modal.topic }] })); setNotice(`${minutes} focused minutes added to your progress.`); setModal(null); }} onTestDone={finishTest} onNextTest={(test) => setModal({ type: 'test', test })} />}
+      {!modal && <DoubtAssistant />}
+      {modal && <Modal modal={modal} saved={saved} onClose={() => setModal(null)} onStudyDone={(minutes) => { setSaved((current) => ({ ...current, studiedMinutes: current.studiedMinutes + minutes, studySessions: [...current.studySessions, { date: dayKey(new Date()), minutes, subjectId: modal.subjectId, topic: modal.topic }] })); setNotice(`${minutes} focused minutes added to your progress.`); setModal(null); }} onTestDone={finishTest} onNextTest={startTest} />}
       {notice && <div className="toast" role="status"><span className="toast-dot" />{notice}<button onClick={() => setNotice('')} aria-label="Dismiss"><Icon name="close" size={15} /></button></div>}
     </div>
   );
@@ -375,7 +393,7 @@ function HomeView({ saved, onNavigate, onStudy, onSubject, onNotice, onDailyAnsw
     </section>
 
     <div className="stats-grid"><StatCard icon="chart" label="Syllabus completion" value={`${subjectProgress}%`} note={`${doneCount} subjects marked complete`} tone="blue"/><StatCard icon="bolt" label="Study streak" value={`${streak} days`} note={streak ? 'Keep your daily rhythm' : 'Start a streak today'} tone="orange"/><StatCard icon="book" label="Questions attempted" value={questionsAttempted} note={accuracy === null ? 'Practice attempts are saved here' : `${questionsCorrect} correct · ${accuracy}% accuracy`} tone="purple"/><StatCard icon="timer" label="Mock tests" value={saved.tests.length ? `${saved.tests[0].score}%` : '—'} note={saved.tests.length ? 'Latest practice set accuracy' : 'Take a practice test to begin'} tone="green"/></div>
-
+    <ExamCountdown />
     <section className="today-plan">
       <div className="section-heading"><div><p className="eyebrow">YOUR DAILY PLAN</p><h2>Three focused targets</h2></div><span className="local-only-label">SAVED ON THIS DEVICE</span></div>
       <div className="daily-plan-grid">{todayTargets.map(({ id, subject: targetSubject, topic, minutes, key }) => {
@@ -400,7 +418,116 @@ function HomeView({ saved, onNavigate, onStudy, onSubject, onNotice, onDailyAnsw
   </>;
 }
 
-function StatCard({ icon, label, value, note, tone }) { return <article className="stat-card"><div className={`stat-icon tone-bg-${tone}`}><Icon name={icon} size={17}/></div><div className="stat-main"><span>{label}</span><strong>{value}</strong><small>{note}</small></div></article>; }
+function ExamCountdown() {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const interval = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(interval);
+  }, []);
+
+  const secondsLeft = Math.max(0, Math.floor((Date.parse(GATE_2027_EXAM_START) - now) / 1000));
+  const units = [
+    { label: 'Days', value: Math.floor(secondsLeft / 86400) },
+    { label: 'Hours', value: Math.floor((secondsLeft % 86400) / 3600) },
+    { label: 'Minutes', value: Math.floor((secondsLeft % 3600) / 60) },
+    { label: 'Seconds', value: secondsLeft % 60 },
+  ];
+
+  return <section className="exam-countdown content-card">
+    <div className="exam-countdown-copy">
+      <span className="eyebrow">GATE 2027 · EXAM COUNTDOWN</span>
+      <h2>{secondsLeft ? 'Your exam day is getting closer.' : 'GATE 2027 examinations have started.'}</h2>
+      <p>Counting down to the first exam day, 6 February 2027. Your paper may be scheduled on another exam date.</p>
+      <a href={officialLinks.examDates} target="_blank" rel="noreferrer">View official exam dates <Icon name="external" size={13}/></a>
+    </div>
+    <div className="exam-countdown-units" role="timer" aria-label={units.map(({ value, label }) => `${value} ${label.toLowerCase()}`).join(', ')}>
+      {units.map(({ label, value }) => <div className="exam-countdown-unit" key={label}><strong>{String(value).padStart(2, '0')}</strong><span>{label}</span></div>)}
+    </div>
+  </section>;
+}
+
+function DoubtAssistant() {
+  const [open, setOpen] = useState(false);
+  const [agent, setAgent] = useState('tutor');
+  const [conversations, setConversations] = useState({});
+  const [draft, setDraft] = useState('');
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
+  const latestMessageRef = useRef(null);
+  const messages = conversations[agent] || [];
+  const activeAgent = STUDY_AGENTS.find((item) => item.id === agent) || STUDY_AGENTS[0];
+
+  useEffect(() => {
+    latestMessageRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [messages, sending, error]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [open]);
+
+  const ask = async (event) => {
+    event.preventDefault();
+    const question = draft.trim();
+    if (!question || sending) return;
+
+    const conversation = [...messages.slice(-8), { role: 'user', content: question }];
+    setConversations((current) => ({ ...current, [agent]: conversation }));
+    setDraft('');
+    setError('');
+    setSending(true);
+
+    try {
+      const response = await fetch('/.netlify/functions/doubt-agent', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ agent, messages: conversation }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'The assistant could not answer. Please try again.');
+      setConversations((current) => ({ ...current, [agent]: [...(current[agent] || []), { role: 'assistant', content: result.answer }] }));
+    } catch (requestError) {
+      setError(requestError.message || 'Could not connect to the assistant. Please try again.');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return <>
+    {open && <section className="doubt-chat" role="dialog" aria-modal="false" aria-labelledby="doubt-chat-title">
+      <header className="doubt-chat-header">
+        <div><span className="doubt-chat-mark"><Icon name="bolt" size={14}/></span><div><h2 id="doubt-chat-title">{activeAgent.label}</h2><p>GATE ECE AI study assistant</p></div></div>
+        <button className="icon-action" onClick={() => setOpen(false)} aria-label="Close doubt assistant"><Icon name="close" size={16}/></button>
+      </header>
+      <div className="doubt-agent-picker" role="group" aria-label="Choose an AI study agent">
+        {STUDY_AGENTS.map((item) => <button key={item.id} type="button" className={`doubt-agent-option ${agent === item.id ? 'selected' : ''}`} onClick={() => { setAgent(item.id); setError(''); }} disabled={sending} aria-pressed={agent === item.id}>
+          <strong>{item.label}</strong><span>{item.description}</span>
+        </button>)}
+      </div>
+      <div className="doubt-chat-log" role="log" aria-live="polite" aria-relevant="additions text">
+        {!messages.length && <div className="doubt-welcome"><strong>{activeAgent.label} is ready.</strong><p>{activeAgent.description} Ask about a concept, formula, or practice problem.</p></div>}
+        {messages.map((message, index) => <p className={`doubt-message ${message.role}`} key={`${index}-${message.role}`}>{message.content}</p>)}
+        {sending && <p className="doubt-thinking">Thinking through it…</p>}
+        {error && <p className="doubt-error" role="alert">{error}</p>}
+        <div ref={latestMessageRef}/>
+      </div>
+      <form className="doubt-chat-form" onSubmit={ask}>
+        <textarea value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={2000} rows={2} placeholder="Ask your doubt…" aria-label="Your question" disabled={sending}/>
+        <button className="button button-primary" type="submit" disabled={sending || !draft.trim()} aria-label="Send question"><Icon name="arrow" size={16}/></button>
+      </form>
+      <p className="doubt-disclaimer">AI can make mistakes. Verify exam details with official sources.</p>
+    </section>}
+    <button className={`doubt-launcher ${open ? 'is-open' : ''}`} onClick={() => setOpen((value) => !value)} aria-expanded={open} aria-label={open ? 'Close AI doubt assistant' : 'Open AI doubt assistant'}>
+      <Icon name={open ? 'close' : 'bolt'} size={17}/><span>{open ? 'Close' : 'Ask AI'}</span>
+    </button>
+  </>;
+}
+
+function StatCard({ icon, label, value, note, tone }) { return <article className="stat-card"><div className={`stat-icon tone-bg-${tone}`}><Icon name={icon} size={17}/></div><div className="stat-main"><span>{label}</span><strong>{value}</strong><small>{note}</small></div><span className={`stat-spark spark-${tone}`}><i/><i/><i/><i/><i/><i/></span></article>; }
 
 function SyllabusView({ saved, subject, onSelect, onComplete, onStudy, onTopicComplete }) {
   const progress = getSubjectProgress(subject, saved);
@@ -620,11 +747,9 @@ function StudyModal({subject,topic,onClose,onDone}) {
 }
 
 function TestModal({modal,saved,onClose,onDone}) {
-  const sequence = saved.mockSetSequence || 0;
-  const generated = generateMockQuestionSet(modal.test, {
-    sequence,
-    variantStart: saved.mockVariantCursor || 0,
-  });
+  const sequence = modal.sequence ?? (saved.mockSetSequence || 0);
+  const variantStart = modal.variantStart ?? (saved.mockVariantCursor || 0);
+  const generated = generateMockQuestionSet(modal.test, { sequence, variantStart });
   const testQuestions = modal.questions || generated.questions;
   const total = testQuestions.length;
   const full = generated.fullLength && !modal.questions;
