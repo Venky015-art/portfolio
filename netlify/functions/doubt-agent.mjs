@@ -1,0 +1,82 @@
+const json = (body, status = 200) => new Response(JSON.stringify(body), {
+  status,
+  headers: { 'content-type': 'application/json; charset=utf-8' },
+});
+
+const systemMessage = `You are the GATE ECE Hub doubt-solving assistant. Explain engineering and GATE ECE concepts clearly, step by step when useful. If you are unsure, say so. Do not invent official exam dates, syllabus requirements, or past-paper citations; direct students to official GATE sources for authoritative information.`;
+
+export default async (request) => {
+  if (request.method !== 'POST') {
+    return json({ error: 'Use POST to ask a question.' }, 405);
+  }
+
+  const apiKey = process.env.FREEMODEL_API_KEY;
+  if (!apiKey) {
+    return json({ error: 'The AI assistant is not configured yet. Add FREEMODEL_API_KEY to the Netlify site environment variables.' }, 503);
+  }
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: 'The request body must be valid JSON.' }, 400);
+  }
+
+  if (!Array.isArray(body.messages) || body.messages.length === 0 || body.messages.length > 10) {
+    return json({ error: 'Send between 1 and 10 chat messages.' }, 400);
+  }
+
+  const messages = body.messages.map((message) => ({
+    role: message?.role,
+    content: typeof message?.content === 'string' ? message.content.trim() : '',
+  }));
+  if (messages.some((message) => !['user', 'assistant'].includes(message.role) || !message.content || message.content.length > 2000)
+    || messages[messages.length - 1].role !== 'user'
+    || messages.reduce((total, message) => total + message.content.length, 0) > 8000) {
+    return json({ error: 'Messages must contain valid user and assistant text within the conversation size limit.' }, 400);
+  }
+
+  let upstream;
+  try {
+    upstream = await fetch('https://freemodel.in/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${apiKey}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: process.env.FREEMODEL_MODEL || 'gpt-6-luna',
+        messages: [{ role: 'system', content: systemMessage }, ...messages],
+        temperature: 0.3,
+        max_tokens: 700,
+      }),
+      signal: AbortSignal.timeout(30000),
+    });
+  } catch {
+    return json({ error: 'Could not reach the AI service. Please try again.' }, 502);
+  }
+
+  if (!upstream.ok) {
+    console.error(`FreeModel request failed with status ${upstream.status}.`);
+    const error = upstream.status === 401 || upstream.status === 403
+      ? 'The AI service rejected its API key. Check FREEMODEL_API_KEY in Netlify.'
+      : upstream.status === 429
+        ? 'The AI service is busy or its request limit was reached. Please try again shortly.'
+        : 'The AI service could not answer right now. Please try again.';
+    return json({ error }, 502);
+  }
+
+  let result;
+  try {
+    result = await upstream.json();
+  } catch {
+    return json({ error: 'The AI service returned an unreadable response. Please try again.' }, 502);
+  }
+
+  const answer = result.choices?.[0]?.message?.content;
+  if (typeof answer !== 'string' || !answer.trim()) {
+    return json({ error: 'The AI service returned an empty answer. Please try again.' }, 502);
+  }
+
+  return json({ answer: answer.trim() });
+};

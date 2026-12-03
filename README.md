@@ -11,6 +11,10 @@ npm run dev
 
 Create a production bundle with `npm run build`; preview it with `npm run preview`.
 
+## AI doubt assistant
+
+The assistant sends chat requests through the Netlify Function at `/.netlify/functions/doubt-agent`; the FreeModel API key is only read by the function and must never be exposed as a `VITE_` variable. In Netlify, set `FREEMODEL_API_KEY` under the site's environment variables, then redeploy. The function uses `gpt-6-luna` by default; set `FREEMODEL_MODEL` to another model ID available to your key if needed.
+
 ## App behavior
 
 - Study progress, completed subjects, bookmarks, offline-note selections, mock results, planner goals, and theme are saved in this browser using `localStorage`. Progress resumes when you return on the same browser and device.

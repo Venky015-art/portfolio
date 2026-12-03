@@ -199,6 +199,7 @@ function App() {
         <footer className="app-footer"><span>Made for focused, free GATE ECE prep.</span><a href={officialLinks.syllabus} target="_blank" rel="noreferrer">Official GATE 2027 source <Icon name="external" size={13} /></a></footer>
       </main>
       <MobileNav view={view} onNavigate={navigate} />
+      {!modal && <DoubtAssistant />}
       {modal && <Modal modal={modal} saved={saved} onClose={() => setModal(null)} onStudyDone={(minutes) => { setSaved((current) => ({ ...current, studiedMinutes: current.studiedMinutes + minutes, studySessions: [...current.studySessions, { date: dayKey(new Date()), minutes }] })); setNotice(`${minutes} focused minutes added to your progress.`); setModal(null); }} onTestDone={(result) => { setSaved((current) => ({ ...current, tests: [result, ...current.tests].slice(0, 20) })); setModal({ type: 'result', result }); }} onNextTest={startTest} />}
       {notice && <div className="toast" role="status"><span className="toast-dot" />{notice}<button onClick={() => setNotice('')} aria-label="Dismiss"><Icon name="close" size={15} /></button></div>}
     </div>
@@ -277,6 +278,79 @@ function ExamCountdown() {
       {units.map(({ label, value }) => <div className="exam-countdown-unit" key={label}><strong>{String(value).padStart(2, '0')}</strong><span>{label}</span></div>)}
     </div>
   </section>;
+}
+
+function DoubtAssistant() {
+  const [open, setOpen] = useState(false);
+  const [messages, setMessages] = useState([]);
+  const [draft, setDraft] = useState('');
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
+  const latestMessageRef = useRef(null);
+
+  useEffect(() => {
+    latestMessageRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [messages, sending, error]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [open]);
+
+  const ask = async (event) => {
+    event.preventDefault();
+    const question = draft.trim();
+    if (!question || sending) return;
+
+    const conversation = [...messages.slice(-8), { role: 'user', content: question }];
+    setMessages(conversation);
+    setDraft('');
+    setError('');
+    setSending(true);
+
+    try {
+      const response = await fetch('/.netlify/functions/doubt-agent', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ messages: conversation }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'The assistant could not answer. Please try again.');
+      setMessages((current) => [...current, { role: 'assistant', content: result.answer }]);
+    } catch (requestError) {
+      setError(requestError.message || 'Could not connect to the assistant. Please try again.');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return <>
+    {open && <section className="doubt-chat" role="dialog" aria-modal="false" aria-labelledby="doubt-chat-title">
+      <header className="doubt-chat-header">
+        <div><span className="doubt-chat-mark"><Icon name="bolt" size={14}/></span><div><h2 id="doubt-chat-title">Ask a study doubt</h2><p>GATE ECE AI assistant</p></div></div>
+        <button className="icon-action" onClick={() => setOpen(false)} aria-label="Close doubt assistant"><Icon name="close" size={16}/></button>
+      </header>
+      <div className="doubt-chat-log" role="log" aria-live="polite" aria-relevant="additions text">
+        {!messages.length && <div className="doubt-welcome"><strong>What are you working through?</strong><p>Ask about a concept, formula, or practice problem. Include your working if you want help finding a mistake.</p></div>}
+        {messages.map((message, index) => <p className={`doubt-message ${message.role}`} key={`${index}-${message.role}`}>{message.content}</p>)}
+        {sending && <p className="doubt-thinking">Thinking through it…</p>}
+        {error && <p className="doubt-error" role="alert">{error}</p>}
+        <div ref={latestMessageRef}/>
+      </div>
+      <form className="doubt-chat-form" onSubmit={ask}>
+        <textarea value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={2000} rows={2} placeholder="Ask your doubt…" aria-label="Your question" disabled={sending}/>
+        <button className="button button-primary" type="submit" disabled={sending || !draft.trim()} aria-label="Send question"><Icon name="arrow" size={16}/></button>
+      </form>
+      <p className="doubt-disclaimer">AI can make mistakes. Verify exam details with official sources.</p>
+    </section>}
+    <button className={`doubt-launcher ${open ? 'is-open' : ''}`} onClick={() => setOpen((value) => !value)} aria-expanded={open} aria-label={open ? 'Close AI doubt assistant' : 'Open AI doubt assistant'}>
+      <Icon name={open ? 'close' : 'bolt'} size={17}/><span>{open ? 'Close' : 'Ask AI'}</span>
+    </button>
+  </>;
 }
 
 function StatCard({ icon, label, value, note, tone }) { return <article className="stat-card"><div className={`stat-icon tone-bg-${tone}`}><Icon name={icon} size={17}/></div><div className="stat-main"><span>{label}</span><strong>{value}</strong><small>{note}</small></div><span className={`stat-spark spark-${tone}`}><i/><i/><i/><i/><i/><i/></span></article>; }
