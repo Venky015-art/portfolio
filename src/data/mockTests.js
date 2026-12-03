@@ -1,3 +1,5 @@
+import { questions as practiceExamples } from './study.js';
+
 const fmt = (value, digits = 2) => {
   if (typeof value === 'string') return value;
   if (Number.isInteger(value)) return String(value);
@@ -183,11 +185,19 @@ const subjectByTestName = [
 ];
 
 export function generateMockQuestionSet(testName, { sequence = 0, variantStart = 0 } = {}) {
-  const fullLength = testName.includes('Full-length');
+  const fullLength = testName.includes('Full-length') || testName.includes('65-question practice simulation');
   const total = fullLength ? 65 : 10;
   const matchedSubject = subjectByTestName.find(([label]) => testName.includes(label))?.[1];
   const bank = matchedSubject ? templates.filter((item) => item.subject === matchedSubject) : templates;
+  const msqExample = practiceExamples.find((item) => item.type === 'MSQ');
+  const natExample = practiceExamples.find((item) => item.type === 'NAT');
   const questions = Array.from({ length: total }, (_, position) => {
+    if (position % 10 === 3 && msqExample && (!matchedSubject || matchedSubject === msqExample.subject)) {
+      return { ...msqExample, id: `${msqExample.id}-set${sequence + 1}-q${position + 1}` };
+    }
+    if (position % 10 === 7 && natExample && (!matchedSubject || matchedSubject === natExample.subject)) {
+      return { ...natExample, id: `${natExample.id}-set${sequence + 1}-q${position + 1}` };
+    }
     const template = bank[(position + sequence) % bank.length];
     const variant = variantStart + position + 1;
     return { ...template.build(variant, template), id: `${template.key}-set${sequence + 1}-q${position + 1}-v${variant}` };

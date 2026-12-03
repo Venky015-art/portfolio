@@ -1,0 +1,141 @@
+import { useMemo, useState } from 'react';
+import { formulaEntries } from '../data/formulas.js';
+import { subjects } from '../data/study.js';
+
+function PageHeading({ eyebrow, title, copy, action }) {
+  return <div className="page-heading"><div><p className="eyebrow">{eyebrow}</p><h1>{title}</h1>{copy && <p className="heading-copy">{copy}</p>}</div>{action}</div>;
+}
+
+function EmptyState({ title, copy }) {
+  return <div className="empty-state"><h3>{title}</h3><p>{copy}</p></div>;
+}
+
+export function FormulaBook({ saved, onBookmark, onRevised }) {
+  const [subjectFilter, setSubjectFilter] = useState('all');
+  const [search, setSearch] = useState('');
+  const [flashcard, setFlashcard] = useState(0);
+  const [showAnswer, setShowAnswer] = useState(false);
+  const filtered = useMemo(() => formulaEntries.filter((item) =>
+    (subjectFilter === 'all' || subjectFilter === item.subjectId)
+    && `${item.subject} ${item.topic} ${item.label} ${item.expression} ${item.explanation}`.toLowerCase().includes(search.toLowerCase()),
+  ), [subjectFilter, search]);
+  const card = filtered.length ? filtered[flashcard % filtered.length] : null;
+  return <>
+    <PageHeading eyebrow="QUICK REFERENCE" title="Formula book." copy="Search the formulas from the study library, grouped by the current syllabus. Mark favourites and test recall with flashcards." action={<span className="local-only-label">FROM STUDY NOTES</span>} />
+    <section className="content-card tool-controls"><label>Subject<select value={subjectFilter} onChange={(event) => setSubjectFilter(event.target.value)}><option value="all">All subjects</option>{subjects.map((subject) => <option value={subject.id} key={subject.id}>{subject.name}</option>)}</select></label><label>Search formulas<input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Formula, topic, or symbol…" /></label><span>{filtered.length} formulas</span></section>
+    <section className="content-card formula-flashcard"><div><span className="eyebrow">QUICK REVISION · {card ? card.subject.toUpperCase() : 'NO MATCHES'}</span><h2>{card ? card.label : 'Search to find a formula'}</h2></div>{card && <><div className={`flashcard-answer ${showAnswer?'revealed':''}`} aria-live="polite">{showAnswer?<><code>{card.expression}</code><p>{card.explanation}</p></>:<span>Recall the formula, assumptions, and units before revealing.</span>}</div><div className="tool-actions"><button className="button button-outline" onClick={()=>setShowAnswer((value)=>!value)}>{showAnswer?'Hide answer':'Reveal answer'}</button><button className="button button-outline" onClick={()=>{setShowAnswer(false);setFlashcard((value)=>value+1);}}>Next card</button><button className="button button-primary" onClick={()=>onRevised(card)}>Mark revised</button></div></>}</section>
+    <div className="formula-grid">{filtered.map((item) => {
+      const bookmarked = saved.bookmarks.includes(item.id);
+      const revised = (saved.revisedFormulas || []).includes(item.id);
+      return <article className="content-card formula-card" key={item.id}><div className="formula-card-heading"><span className="eyebrow">{item.subject.toUpperCase()} · {item.topic.toUpperCase()}</span><button className={`bookmark-button ${bookmarked?'is-bookmarked':''}`} aria-label={bookmarked?'Remove formula bookmark':'Bookmark formula'} aria-pressed={bookmarked} onClick={()=>onBookmark(item)}>{bookmarked?'★':'☆'}</button></div><h2>{item.label}</h2><code>{item.expression}</code><p>{item.explanation}</p><small>{item.source}</small><div className="tool-actions"><button className="text-link" onClick={()=>onRevised(item)}>{revised?'Revised today':'Mark revised'}</button><span>Revision status is saved on this device.</span></div></article>;
+    })}</div>
+    {filtered.length===0&&<EmptyState title="No formulas found." copy="Try a different search or subject." />}
+  </>;
+}
+
+function answerLabel(item, value) {
+  if (value === null || value === undefined) return 'Not answered';
+  if (item.type === 'NAT') return String(value);
+  if (item.type === 'MSQ') return Array.isArray(value) ? value.map((choice) => `${String.fromCharCode(65 + choice)}. ${item.options?.[choice] || ''}`).join('; ') : 'Not answered';
+  return item.options?.[value] ?? 'Not answered';
+}
+
+export function MistakeNotebook({ saved, onResolve, onNote, onReattempt, onSchedule }) {
+  const [subjectFilter, setSubjectFilter] = useState('all');
+  const [showResolved, setShowResolved] = useState(false);
+  const mistakes = (saved.mistakes || []).filter((item) =>
+    (subjectFilter === 'all' || item.subjectId === subjectFilter)
+    && (showResolved || !item.resolved),
+  );
+  return <>
+    <PageHeading eyebrow="LEARN FROM EVERY ATTEMPT" title="Mistake notebook." copy="Incorrect answers from saved practice tests appear here, with your response, the correct answer, and a place for a personal note." action={<span className="local-only-label">{(saved.mistakes||[]).filter((item)=>!item.resolved).length} UNRESOLVED</span>} />
+    <section className="content-card tool-controls"><label>Subject<select value={subjectFilter} onChange={(event)=>setSubjectFilter(event.target.value)}><option value="all">All subjects</option>{subjects.map((subject)=><option value={subject.id} key={subject.id}>{subject.name}</option>)}</select></label><label className="tool-checkbox"><input type="checkbox" checked={showResolved} onChange={(event)=>setShowResolved(event.target.checked)} /> Include resolved</label><span>{mistakes.length} mistakes</span></section>
+    <div className="mistake-list">{mistakes.map((item)=> <article className={`content-card mistake-card ${item.resolved?'is-resolved':''}`} key={item.id}><div className="mistake-card-heading"><span className="eyebrow">{item.subject} · {item.topic} · {item.date}</span><span className="mistake-frequency">Seen {item.frequency||1} time{item.frequency===1?'':'s'}</span></div><h2>{item.question}</h2><div className="answer-comparison"><p><span>Your answer</span><strong>{answerLabel(item,item.response)}</strong></p><p><span>Correct answer</span><strong>{answerLabel(item,item.answer)}</strong></p></div><details><summary>Review explanation</summary><p>{item.solution}</p></details><label className="mistake-note-field">Personal note<textarea value={item.personalNote||''} onChange={(event)=>onNote(item.id,event.target.value)} placeholder="What will you remember next time?" rows="2" /></label><div className="tool-actions"><button className="button button-outline" onClick={()=>onReattempt(item)}>Reattempt</button><button className="text-link" onClick={()=>onSchedule(item)}>Schedule revision</button><button className="text-link" onClick={()=>onResolve(item.id)}>{item.resolved?'Reopen':'Mark resolved'}</button></div></article>)}</div>
+    {mistakes.length===0&&<EmptyState title={showResolved?'No mistakes match this filter.':'No saved mistakes yet.'} copy="Incorrectly answered questions from practice tests will be added automatically. Unanswered questions are not treated as mistakes." />}
+  </>;
+}
+
+export function RevisionPlanner({ saved, onReview, onAddTopic, onScheduleMistake }) {
+  const today = new Date();
+  today.setHours(0,0,0,0);
+  const cards = saved.revisionCards || [];
+  const due = cards.filter((card) => new Date(`${card.dueDate}T00:00:00`) <= today);
+  const upcoming = cards.filter((card) => new Date(`${card.dueDate}T00:00:00`) > today).sort((a,b)=>a.dueDate.localeCompare(b.dueDate));
+  return <>
+    <PageHeading eyebrow="SPACED REPETITION" title="Revision planner." copy="Review due topics and mistakes. Each successful review schedules the next pass after 3, 7, 14, then 30 days; a reset restarts at 1 day." action={<span className="local-only-label">{due.length} DUE</span>} />
+    <section className="content-card revision-summary"><div><span className="eyebrow">DUE TODAY</span><strong>{due.length}</strong></div><p>First review follows one day after an item is scheduled. Items move forward through the intervals only when you mark them reviewed.</p><div className="tool-actions"><button className="button button-outline" onClick={onAddTopic}>Schedule a completed topic</button><button className="button button-outline" onClick={onScheduleMistake}>Schedule an unresolved mistake</button></div></section>
+    <div className="revision-columns"><section><div className="section-heading"><div><span className="eyebrow">READY TO REVISIT</span><h2>Due now</h2></div></div>{due.map((card)=><article className="content-card revision-card" key={card.id}><span className="eyebrow">{card.subject} · {card.type}</span><h3>{card.title}</h3><p>{card.topic}</p><div className="tool-actions"><button className="button button-outline" onClick={()=>onReview(card.id,'again')}>Need another day</button><button className="button button-primary" onClick={()=>onReview(card.id,'reviewed')}>Reviewed</button></div></article>)}{due.length===0&&<EmptyState title="Nothing due today." copy="Schedule a completed topic or an unresolved mistake to start spaced revision." />}</section><section><div className="section-heading"><div><span className="eyebrow">ON THE HORIZON</span><h2>Upcoming</h2></div></div>{upcoming.map((card)=><article className="content-card revision-upcoming" key={card.id}><span>{card.subject} · {card.topic}</span><strong>{card.title}</strong><small>Due {card.dueDate} · Review {card.stage+1}</small></article>)}{upcoming.length===0&&<EmptyState title="No upcoming reviews." copy="Completed reviews will be scheduled automatically." />}</section></div>
+  </>;
+}
+
+export function SettingsView({ saved, dark, onSave, onTheme }) {
+  const [profile, setProfile] = useState({ studentName:'', preferredHours:saved.dailyGoal||4, priorities:[], reminders:false, ...(saved.profile||{}) });
+  const togglePriority=(id)=>setProfile((value)=>({...value,priorities:value.priorities.includes(id)?value.priorities.filter((item)=>item!==id):[...value.priorities,id]}));
+  const submit=(event)=>{event.preventDefault();onSave({...profile,preferredHours:Number(profile.preferredHours)});};
+  return <>
+    <PageHeading eyebrow="YOUR STUDY PREFERENCES" title="Settings." copy="Personalize this browser’s study experience. This profile stays local and is not an authenticated account." />
+    <form className="content-card settings-form" onSubmit={submit}><label>Student name<input value={profile.studentName} onChange={(event)=>setProfile((value)=>({...value,studentName:event.target.value}))} maxLength="60" placeholder="How should we address you?" /></label><label>Target exam<select value={profile.targetYear||'2027'} onChange={(event)=>setProfile((value)=>({...value,targetYear:event.target.value}))}><option value="2027">GATE 2027 · ECE</option></select></label><label>Preferred study hours per day<input type="number" min="1" max="12" value={profile.preferredHours} onChange={(event)=>setProfile((value)=>({...value,preferredHours:event.target.value}))} /></label><fieldset><legend>Subject priorities</legend><div className="priority-grid">{subjects.map((subject)=><label key={subject.id}><input type="checkbox" checked={profile.priorities.includes(subject.id)} onChange={()=>togglePriority(subject.id)} />{subject.name}</label>)}</div></fieldset><label className="tool-checkbox"><input type="checkbox" checked={profile.reminders} onChange={(event)=>setProfile((value)=>({...value,reminders:event.target.checked}))} /> Show a dashboard reminder when revisions are due</label><div className="settings-theme"><span><strong>Appearance</strong><small>{dark?'Dark theme':'Light theme'}</small></span><button className="button button-outline" type="button" onClick={onTheme}>Switch to {dark?'light':'dark'} mode</button></div><button className="button button-primary" type="submit">Save preferences</button></form>
+  </>;
+}
+
+const tutorModes=[
+  {id:'beginner',label:'Beginner explanation'},
+  {id:'numerical',label:'Numerical solver'},
+  {id:'pyq',label:'PYQ explanation'},
+  {id:'quiz',label:'Quiz generator'},
+  {id:'revision',label:'Revision assistant'},
+];
+const tutorStarters={
+  beginner:'Explain this topic from the fundamentals.',
+  numerical:'Paste the complete problem and values to solve.',
+  pyq:'Share a GATE question to explain. Do not invent a year or source.',
+  quiz:'Create a short practice quiz for this topic. Clearly label it as AI-generated.',
+  revision:'Create concise revision notes and a short self-check quiz.',
+};
+
+export function TutorView({ saved, onSaveMessages }) {
+  const [messages,setMessages]=useState(saved.tutorMessages||[]);
+  const [mode,setMode]=useState('beginner');
+  const [subjectId,setSubjectId]=useState(subjects[0].id);
+  const [topic,setTopic]=useState(subjects[0].topics[0]);
+  const [prompt,setPrompt]=useState('');
+  const [image,setImage]=useState(null);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  const currentSubject=subjects.find((item)=>item.id===subjectId)||subjects[0];
+  const changeSubject=(id)=>{const next=subjects.find((item)=>item.id===id)||subjects[0];setSubjectId(id);setTopic(next.topics[0]);};
+  const storeMessages=(next)=>{const bounded=next.slice(-100);setMessages(bounded);onSaveMessages(bounded);};
+  const uploadImage=(event)=>{
+    const file=event.target.files?.[0];
+    if(!file)return;
+    if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>5*1024*1024){setError('Choose a PNG, JPEG, or WebP image smaller than 5 MB.');event.target.value='';return;}
+    const reader=new FileReader();
+    reader.onload=()=>setImage({name:file.name,data:reader.result});
+    reader.onerror=()=>setError('The selected image could not be read.');
+    reader.readAsDataURL(file);
+  };
+  const ask=async(event,retryText=null)=>{
+    event?.preventDefault();
+    const text=(retryText??prompt).trim();
+    if(!text&&!image){setError('Enter a question or attach an image.');return;}
+    const userMessage={id:crypto.randomUUID(),role:'user',content:text||'Please solve the attached problem image.',createdAt:Date.now(),mode,subject:currentSubject.name,topic};
+    const next=[...messages,userMessage];
+    storeMessages(next);setPrompt('');setError('');setBusy(true);
+    try {
+      const response=await fetch('/api/tutor',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode,subject:currentSubject.name,topic,messages:next.slice(-12).map(({role,content})=>({role,content})),image:image?.data})});
+      const payload=await response.json().catch(()=>({}));
+      if(!response.ok)throw new Error(payload.error||`Tutor request failed (${response.status}).`);
+      storeMessages([...next,{id:crypto.randomUUID(),role:'assistant',content:payload.answer,createdAt:Date.now(),mode,subject:currentSubject.name,topic}]);
+      setImage(null);
+    } catch (requestError) { setError(requestError.message||'Tutor service is unavailable.'); }
+    finally { setBusy(false); }
+  };
+  const regenerate=()=>{
+    const lastUser=[...messages].reverse().find((item)=>item.role==='user');
+    if(lastUser)ask(null,lastUser.content);
+  };
+  return <>
+    <PageHeading eyebrow="CONTEXT-AWARE STUDY HELP" title="AI study tutor." copy="Ask for explanations, problem-solving, PYQ walkthroughs, quizzes, or revision notes. Conversation history is saved locally in this browser." action={<button className="text-link" onClick={()=>storeMessages([])}>Clear history</button>} />
+    <div className="tutor-layout"><section className="content-card tutor-conversation"><div className="tutor-message-list">{messages.length===0?<EmptyState title="Start with a topic or question." copy="Answers use an external AI service only when the server-side Netlify API key is configured." />:messages.map((message)=><article className={`tutor-message ${message.role}`} key={message.id}><span className="eyebrow">{message.role==='assistant'?'AI TUTOR':`YOU · ${message.mode?.toUpperCase()||'QUESTION'}`}</span><p>{message.content}</p>{message.role==='assistant'&&<button className="text-link" onClick={()=>navigator.clipboard?.writeText(message.content).catch(()=>setError('Clipboard access is unavailable.'))}>Copy response</button>}</article>)}</div><form className="tutor-prompt" onSubmit={ask}><textarea value={prompt} onChange={(event)=>setPrompt(event.target.value)} rows="3" maxLength="4000" placeholder={tutorStarters[mode]} aria-label="Ask the AI tutor" /><div className="tutor-prompt-actions"><label className="button button-outline">Attach image<input type="file" accept="image/png,image/jpeg,image/webp" onChange={uploadImage} /></label>{image&&<span>{image.name}<button type="button" className="text-link" onClick={()=>setImage(null)}>Remove</button></span>}<button className="button button-primary" disabled={busy}>{busy?'Thinking…':'Ask tutor'}</button></div>{error&&<p className="tutor-error" role="alert">{error}</p>}</form></section><aside className="content-card tutor-context"><span className="eyebrow">TUTOR MODE</span><label>Mode<select value={mode} onChange={(event)=>setMode(event.target.value)}>{tutorModes.map((item)=><option value={item.id} key={item.id}>{item.label}</option>)}</select></label><label>Subject<select value={subjectId} onChange={(event)=>changeSubject(event.target.value)}>{subjects.map((item)=><option value={item.id} key={item.id}>{item.name}</option>)}</select></label><label>Topic<select value={topic} onChange={(event)=>setTopic(event.target.value)}>{currentSubject.topics.map((item)=><option key={item}>{item}</option>)}</select></label><button className="button button-outline" disabled={busy||!messages.some((item)=>item.role==='user')} onClick={regenerate}>Regenerate last answer</button><p>AI responses may be incorrect. Verify calculations and consult official sources for exam facts. Never use the tutor as an official PYQ archive.</p><small>Server key required: <code>OPENAI_API_KEY</code></small></aside></div>
+  </>;
+}

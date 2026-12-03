@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { subjects, resources, questions, officialLinks, noteKinds, pyqYears, pyqPaperSets, pyqPdfUrl, GATE_2027_EXAM_START } from './data/study';
 import { noteMaterials } from './data/notes';
 import { generateMockQuestionSet } from './data/mockTests';
+import { FormulaBook, MistakeNotebook, RevisionPlanner, SettingsView, TutorView } from './components/StudyTools';
 
 const NAV_GROUPS = [
   { label: 'Workspace', items: [{ id: 'home', label: 'Overview', icon: 'grid' }, { id: 'syllabus', label: 'Syllabus', icon: 'book' }, { id: 'notes', label: 'Free notes', icon: 'file' }, { id: 'resources', label: 'Video library', icon: 'play' }] },
-  { label: 'Practice', items: [{ id: 'pyq', label: 'PYQ explorer', icon: 'search' }, { id: 'tests', label: 'Mock tests', icon: 'timer' }, { id: 'planner', label: 'Study planner', icon: 'calendar' }, { id: 'progress', label: 'My progress', icon: 'chart' }] },
+  { label: 'Practice', items: [{ id: 'pyq', label: 'PYQ explorer', icon: 'search' }, { id: 'tests', label: 'Mock tests', icon: 'timer' }, { id: 'mistakes', label: 'Mistake notebook', icon: 'file' }, { id: 'formulas', label: 'Formula book', icon: 'book' }, { id: 'tutor', label: 'AI study tutor', icon: 'user' }, { id: 'planner', label: 'Study planner', icon: 'calendar' }, { id: 'revision', label: 'Revision schedule', icon: 'calendar' }, { id: 'progress', label: 'My progress', icon: 'chart' }, { id: 'settings', label: 'Settings', icon: 'user' }] },
 ];
 
 const STUDY_AGENTS = [
@@ -19,10 +20,17 @@ const INITIAL_STATE = {
   studiedMinutes: 0,
   studySessions: [],
   completedSubjects: [],
+  completedTopics: [],
+  dailyTargetCompletions: [],
   bookmarks: [],
   offlineNotes: [],
   answeredQuestions: [],
   tests: [],
+  mistakes: [],
+  revisionCards: [],
+  revisedFormulas: [],
+  tutorMessages: [],
+  profile: { studentName: '', targetYear: '2027', preferredHours: 4, priorities: [], reminders: false },
   mockSetSequence: 0,
   mockVariantCursor: 0,
   targetRank: 'AIR <500',
@@ -62,6 +70,31 @@ function getWeekStudyMinutes(sessions = []) {
   return totals;
 }
 
+function getSubjectProgress(subject, saved) {
+  if (saved.completedSubjects.includes(subject.id)) return 100;
+  const completed = subject.topics.filter((topic) =>
+    saved.completedTopics.includes(`${subject.id}:${topic}`),
+  ).length;
+  return Math.round((completed / subject.topics.length) * 100);
+}
+
+function getOverallProgress(saved) {
+  const totalTopics = subjects.reduce((total, subject) => total + subject.topics.length, 0);
+  const completedTopics = subjects.reduce((total, subject) =>
+    total + (saved.completedSubjects.includes(subject.id)
+      ? subject.topics.length
+      : subject.topics.filter((topic) => saved.completedTopics.includes(`${subject.id}:${topic}`)).length),
+  0);
+  return Math.round((completedTopics / totalTopics) * 100);
+}
+
+function getNextTopic(subject, saved) {
+  return subject.topics.find((topic) =>
+    !saved.completedSubjects.includes(subject.id)
+    && !saved.completedTopics.includes(`${subject.id}:${topic}`),
+  ) || subject.topics[0];
+}
+
 function readSavedState(storageKey = GUEST_STORAGE_KEY) {
   try {
     const stored = localStorage.getItem(storageKey)
@@ -74,8 +107,8 @@ function readSavedState(storageKey = GUEST_STORAGE_KEY) {
 }
 
 function readSavedTheme() {
-  try { return localStorage.getItem('ece-hub-theme') === 'dark'; }
-  catch { return false; }
+  try { return localStorage.getItem('ece-hub-theme') !== 'light'; }
+  catch { return true; }
 }
 
 function Icon({ name, size = 18 }) {
@@ -124,7 +157,7 @@ function App() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#111b19' : '#f7f8f7');
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0B0F19' : '#f7f8f7');
     try { localStorage.setItem('ece-hub-theme', dark ? 'dark' : 'light'); } catch { /* Keep the chosen theme for this page session. */ }
   }, [dark]);
   useEffect(() => {
@@ -152,27 +185,119 @@ function App() {
   const subject = subjects.find((item) => item.id === selectedSubject) || subjects[0];
   const navigate = (next) => { setView(next); setSidebarOpen(false); setModal(null); window.scrollTo({ top: 0, behavior: 'smooth' }); };
   const openSubject = (id, next = 'syllabus') => { setSelectedSubject(id); navigate(next); };
-  const startStudying = (id = selectedSubject) => {
+  const startStudying = (id = selectedSubject, topic = null) => {
     setSelectedSubject(id);
-    setModal({ type: 'study', subjectId: id });
+    setSaved((current) => ({ ...current, lastAccessed: { subjectId: id, topic, date: dayKey(new Date()) } }));
+    setModal({ type: 'study', subjectId: id, topic });
   };
   const setTarget = (targetRank) => setSaved((current) => ({ ...current, targetRank }));
   const setDailyGoal = (dailyGoal) => setSaved((current) => ({ ...current, dailyGoal: Math.max(1, Math.min(12, dailyGoal)) }));
-  const startTest = (test = 'Quick diagnostic') => {
+  const startTest = (test = 'Quick diagnostic', testQuestions = null) => {
     const sequence = saved.mockSetSequence || 0;
     const variantStart = saved.mockVariantCursor || 0;
-    const questionCount = test.includes('Full-length') ? 65 : 10;
+    const questionCount = testQuestions?.length ?? (test.includes('Full-length') || test.includes('65-question practice simulation') ? 65 : 10);
     setSaved((current) => ({
       ...current,
       mockSetSequence: Math.max(current.mockSetSequence || 0, sequence + 1),
       mockVariantCursor: (current.mockVariantCursor || 0) + questionCount,
     }));
-    setModal({ type: 'test', test, sequence, variantStart, startedAt: Date.now(), index: 0, answers: {} });
+    setModal({ type: 'test', test, questions: testQuestions, sequence, variantStart, startedAt: Date.now(), index: 0, answers: {} });
   };
+  const addRevisionCard = (type, id, title, subjectId, topic) => {
+    const key = `${type}:${id}`;
+    setSaved((current) => current.revisionCards.some((card) => card.id === key)
+      ? current
+      : { ...current, revisionCards: [...current.revisionCards, { id: key, type, title, subjectId, subject: subjects.find((item) => item.id === subjectId)?.name || 'Study topic', topic, stage: 0, dueDate: dayKey(new Date(Date.now() + 86400000)) }] });
+    setNotice('Added to your revision schedule.');
+  };
+  const reviewRevisionCard = (id, action) => setSaved((current) => ({
+    ...current,
+    revisionCards: current.revisionCards.map((card) => {
+      if (card.id !== id) return card;
+      const stage = action === 'again' ? 0 : Math.min(card.stage + 1, 4);
+      const days = action === 'again' ? 1 : [1, 3, 7, 14, 30][stage];
+      return { ...card, stage, dueDate: dayKey(new Date(Date.now() + days * 86400000)), lastReviewedAt: dayKey(new Date()) };
+    }),
+  }));
+  const saveMistakeNote = (id, personalNote) => setSaved((current) => ({
+    ...current,
+    mistakes: current.mistakes.map((item) => item.id === id ? { ...item, personalNote } : item),
+  }));
+  const setMistakeResolved = (id) => setSaved((current) => ({
+    ...current,
+    mistakes: current.mistakes.map((item) => item.id === id ? { ...item, resolved: !item.resolved } : item),
+  }));
+  const finishTest = (result) => {
+    const attemptId = crypto.randomUUID();
+    const newMistakes = result.review.filter((item) => item.answered && !item.correct).map((item) => {
+      const subject = subjects.find((entry) => entry.name === item.subject);
+      const id = `mistake:${subject?.id || item.subject}:${item.topic}:${item.question}`;
+      return { ...item, id, attemptId, subjectId: subject?.id || '', subject: item.subject, date: dayKey(new Date()), personalNote: '', resolved: false };
+    });
+    setSaved((current) => {
+      const mistakes = [...current.mistakes];
+      const revisionCards = [...current.revisionCards];
+      newMistakes.forEach((mistake) => {
+        const existing = mistakes.findIndex((item) => item.id === mistake.id);
+        if (existing < 0) mistakes.unshift({ ...mistake, frequency: 1 });
+        else mistakes[existing] = { ...mistakes[existing], ...mistake, personalNote: mistakes[existing].personalNote, frequency: (mistakes[existing].frequency || 1) + 1 };
+        const revisionId = `mistake:${mistake.id}`;
+        const revisionIndex = revisionCards.findIndex((card) => card.id === revisionId);
+        const revision = { id: revisionId, type: 'mistake', title: mistake.question, subjectId: mistake.subjectId, subject: mistake.subject, topic: mistake.topic, stage: 0, dueDate: dayKey(new Date(Date.now() + 86400000)) };
+        if (revisionIndex < 0) revisionCards.push(revision);
+        else revisionCards[revisionIndex] = { ...revisionCards[revisionIndex], ...revision };
+      });
+      return { ...current, tests: [{ ...result, attemptId }, ...current.tests].slice(0, 20), mistakes: mistakes.slice(0, 200), revisionCards };
+    });
+    setModal({ type: 'result', result: { ...result, attemptId } });
+  };
+  const reattemptMistake = (mistake) => setModal({ type: 'test', test: `${mistake.subject} mistake reattempt`, questions: [{ ...mistake, id: mistake.id, answer: mistake.answer }], sequence: saved.mockSetSequence || 0, variantStart: saved.mockVariantCursor || 0, startedAt: Date.now() });
   const markSubjectComplete = (id) => {
     setSaved((current) => ({ ...current, completedSubjects: current.completedSubjects.includes(id) ? current.completedSubjects.filter((x) => x !== id) : [...current.completedSubjects, id] }));
   };
-  const toggleBookmark = (id) => setSaved((current) => ({ ...current, bookmarks: current.bookmarks.includes(id) ? current.bookmarks.filter((x) => x !== id) : [...current.bookmarks, id] }));
+  const markTopicComplete = (id, topic) => {
+    const key = `${id}:${topic}`;
+    const wasCompleted = saved.completedSubjects.includes(id) || saved.completedTopics.includes(key);
+    setSaved((current) => {
+      const subjectTopics = subjects.find((item) => item.id === id)?.topics ?? [];
+      const topicKey = `${id}:${topic}`;
+      if (current.completedSubjects.includes(id)) {
+        return {
+          ...current,
+          completedSubjects: current.completedSubjects.filter((item) => item !== id),
+          completedTopics: [
+            ...current.completedTopics.filter((item) => !item.startsWith(`${id}:`)),
+            ...subjectTopics.filter((item) => item !== topic).map((item) => `${id}:${item}`),
+          ],
+        };
+      }
+      return {
+        ...current,
+        completedTopics: current.completedTopics.includes(topicKey)
+          ? current.completedTopics.filter((item) => item !== topicKey)
+          : [...current.completedTopics, topicKey],
+      };
+    });
+    if (!wasCompleted) addRevisionCard('topic', key, topic, id, topic);
+  };
+  const toggleDailyTarget = (key) => {
+    setSaved((current) => ({
+      ...current,
+      dailyTargetCompletions: [
+        ...current.dailyTargetCompletions.filter((item) =>
+          item.startsWith(`${dayKey(new Date())}:`) && item !== key,
+        ),
+        ...(current.dailyTargetCompletions.includes(key) ? [] : [key]),
+      ],
+    }));
+  };
+  const toggleBookmark = (id, formula = null) => {
+    const adding = !saved.bookmarks.includes(id);
+    setSaved((current) => ({ ...current, bookmarks: current.bookmarks.includes(id) ? current.bookmarks.filter((x) => x !== id) : [...current.bookmarks, id] }));
+    if (adding && formula) {
+      addRevisionCard('formula', id, formula.label, formula.subjectId, formula.topic);
+    }
+  };
   const toggleOffline = (id) => setSaved((current) => ({ ...current, offlineNotes: current.offlineNotes.includes(id) ? current.offlineNotes.filter((x) => x !== id) : [...current.offlineNotes, id] }));
   const submitSearch = (event) => { event.preventDefault(); setView('pyq'); setSidebarOpen(false); };
 
@@ -194,12 +319,17 @@ function App() {
         </header>
 
         <div className="page-content">
-          {view === 'home' && <HomeView saved={saved} onNavigate={navigate} onStudy={startStudying} onSubject={openSubject} onNotice={setNotice} />}
-          {view === 'syllabus' && <SyllabusView saved={saved} subject={subject} onSelect={setSelectedSubject} onComplete={markSubjectComplete} onStudy={startStudying} />}
+          {view === 'home' && <HomeView saved={saved} onNavigate={navigate} onStudy={startStudying} onSubject={openSubject} onNotice={setNotice} onDailyAnswer={(answer) => setSaved((current) => ({ ...current, answeredQuestions: [...current.answeredQuestions.filter((item) => item.id !== answer.id), answer] }))} onDailyTargetToggle={toggleDailyTarget} />}
+          {view === 'syllabus' && <SyllabusView saved={saved} subject={subject} onSelect={setSelectedSubject} onComplete={markSubjectComplete} onStudy={startStudying} onTopicComplete={markTopicComplete} />}
           {view === 'notes' && <NotesView saved={saved} subject={subject} onSelect={setSelectedSubject} onRead={(kind) => setModal({ type: 'note', subject, kind })} onOffline={toggleOffline} onBookmark={toggleBookmark} />}
           {view === 'resources' && <ResourcesView onPlay={(video) => setModal({ type: 'video', video })} />}
           {view === 'pyq' && <PyqView saved={saved} initialQuery={query} onBookmark={toggleBookmark} onTest={startTest} />}
-          {view === 'tests' && <TestsView saved={saved} onStart={startTest} />}
+          {view === 'tests' && <TestsView saved={saved} onStart={startTest} onReview={(result) => setModal({ type: 'result', result })} />}
+          {view === 'formulas' && <FormulaBook saved={saved} onBookmark={(item) => toggleBookmark(item.id, item)} onRevised={(item) => { setSaved((current) => ({ ...current, revisedFormulas: current.revisedFormulas.includes(item.id) ? current.revisedFormulas : [...current.revisedFormulas, item.id] })); addRevisionCard('formula', item.id, item.label, item.subjectId, item.topic); }} />}
+          {view === 'mistakes' && <MistakeNotebook saved={saved} onResolve={setMistakeResolved} onNote={saveMistakeNote} onReattempt={reattemptMistake} onSchedule={(item) => addRevisionCard('mistake', item.id, item.question, item.subjectId, item.topic)} />}
+          {view === 'revision' && <RevisionPlanner saved={saved} onReview={reviewRevisionCard} onAddTopic={() => { const subjectWithTopic = subjects.find((item) => item.topics.some((topic) => saved.completedSubjects.includes(item.id) || saved.completedTopics.includes(`${item.id}:${topic}`))); if (subjectWithTopic) { const topic = subjectWithTopic.topics.find((item) => saved.completedSubjects.includes(subjectWithTopic.id) || saved.completedTopics.includes(`${subjectWithTopic.id}:${item}`)); addRevisionCard('topic', `${subjectWithTopic.id}:${topic}`, topic, subjectWithTopic.id, topic); } else setNotice('Mark a syllabus topic complete before scheduling it.'); }} onScheduleMistake={() => { const mistake = saved.mistakes.find((item) => !item.resolved); if (mistake) addRevisionCard('mistake', mistake.id, mistake.question, mistake.subjectId, mistake.topic); else setNotice('No unresolved mistakes to schedule yet.'); }} />}
+          {view === 'tutor' && <TutorView saved={saved} onSaveMessages={(tutorMessages) => setSaved((current) => ({ ...current, tutorMessages }))} />}
+          {view === 'settings' && <SettingsView saved={saved} dark={dark} onTheme={() => setDark((value) => !value)} onSave={(profile) => { setSaved((current) => ({ ...current, profile, dailyGoal: profile.preferredHours })); setNotice('Preferences saved on this device.'); }} />}
           {view === 'planner' && <PlannerView saved={saved} onTarget={setTarget} onDailyGoal={setDailyGoal} onNavigate={navigate} onSubject={(id) => openSubject(id,'syllabus')} />}
           {view === 'progress' && <ProgressView saved={saved} onNavigate={navigate} onSubject={(id) => openSubject(id,'syllabus')} />}
         </div>
@@ -207,7 +337,7 @@ function App() {
       </main>
       <MobileNav view={view} onNavigate={navigate} />
       {!modal && <DoubtAssistant />}
-      {modal && <Modal modal={modal} saved={saved} onClose={() => setModal(null)} onStudyDone={(minutes) => { setSaved((current) => ({ ...current, studiedMinutes: current.studiedMinutes + minutes, studySessions: [...current.studySessions, { date: dayKey(new Date()), minutes }] })); setNotice(`${minutes} focused minutes added to your progress.`); setModal(null); }} onTestDone={(result) => { setSaved((current) => ({ ...current, tests: [result, ...current.tests].slice(0, 20) })); setModal({ type: 'result', result }); }} onNextTest={startTest} />}
+      {modal && <Modal modal={modal} saved={saved} onClose={() => setModal(null)} onStudyDone={(minutes) => { setSaved((current) => ({ ...current, studiedMinutes: current.studiedMinutes + minutes, studySessions: [...current.studySessions, { date: dayKey(new Date()), minutes, subjectId: modal.subjectId, topic: modal.topic }] })); setNotice(`${minutes} focused minutes added to your progress.`); setModal(null); }} onTestDone={finishTest} onNextTest={startTest} />}
       {notice && <div className="toast" role="status"><span className="toast-dot" />{notice}<button onClick={() => setNotice('')} aria-label="Dismiss"><Icon name="close" size={15} /></button></div>}
     </div>
   );
@@ -231,28 +361,57 @@ function PageHeading({ eyebrow, title, copy, action }) {
   return <div className="page-heading"><div><p className="eyebrow">{eyebrow}</p><h1>{title}</h1>{copy && <p className="heading-copy">{copy}</p>}</div>{action}</div>;
 }
 
-function HomeView({ saved, onNavigate, onStudy, onSubject, onNotice }) {
-  const doneCount = saved.completedSubjects.length;
+function HomeView({ saved, onNavigate, onStudy, onSubject, onNotice, onDailyAnswer, onDailyTargetToggle }) {
+  const doneCount = subjects.filter((item) => getSubjectProgress(item, saved) === 100).length;
   const streak = getStudyStreak(saved.studySessions);
-  const subjectProgress = Math.round((doneCount / subjects.length) * 100);
+  const subjectProgress = getOverallProgress(saved);
+  const questionsAttempted = saved.answeredQuestions.length + saved.tests.reduce((total, test) => total + test.attempted, 0);
+  const questionsCorrect = saved.answeredQuestions.filter((item) => item.correct).length + saved.tests.reduce((total, test) => total + test.correct, 0);
+  const accuracy = questionsAttempted ? Math.round((questionsCorrect / questionsAttempted) * 100) : null;
+  const lastAccessed = saved.lastAccessed && subjects.find((item) => item.id === saved.lastAccessed.subjectId);
+  const nextSubject = lastAccessed || subjects.find((item) => getSubjectProgress(item, saved) < 100) || subjects[0];
+  const nextTopic = saved.lastAccessed?.topic || getNextTopic(nextSubject, saved);
+  const prioritySubject = subjects.find((item) => saved.profile?.priorities?.includes(item.id) && getSubjectProgress(item, saved) < 100);
+  const coreSubject = prioritySubject || subjects.find((item) => !['maths', 'aptitude'].includes(item.id) && getSubjectProgress(item, saved) < 100) || subjects.find((item) => !['maths', 'aptitude'].includes(item.id)) || subjects[0];
+  const todayTargets = [
+    { id: 'maths', subject: subjects.find((item) => item.id === 'maths'), minutes: 45 },
+    { id: 'core', subject: coreSubject, minutes: 60 },
+    { id: 'aptitude', subject: subjects.find((item) => item.id === 'aptitude'), minutes: 30 },
+  ].map((target) => ({ ...target, topic: getNextTopic(target.subject, saved), key: `${dayKey(new Date())}:${target.id}` }));
   const day = new Intl.DateTimeFormat('en-IN', { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date());
+  const hour = new Date().getHours();
+  const greeting = `${hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}${saved.profile?.studentName ? `, ${saved.profile.studentName}` : ''}`;
+  const todayKey = dayKey(new Date());
+  const dueRevisions = (saved.revisionCards || []).filter((item) => item.dueDate <= todayKey).length;
   return <>
-    <div className="welcome-line"><span>{day}</span><span className="welcome-message">Your next rank starts with today.</span></div>
+    {saved.profile?.reminders && dueRevisions > 0 && <button className="revision-reminder" onClick={()=>onNavigate('revision')}><span><Icon name="calendar" size={16}/></span><strong>{dueRevisions} revision {dueRevisions===1?'item is':'items are'} due today.</strong><span>Open your revision plan <Icon name="arrow" size={13}/></span></button>}
+    <div className="welcome-line"><span>{day}</span><span className="welcome-message">{greeting}. Your next rank starts with today.</span></div>
     <section className="hero-banner">
       <div className="hero-copy-block"><div className="hero-label"><span className="live-dot" /> GATE 2027 · ECE PREP</div><h1>Make every<br /><em>concept count.</em></h1><p>A focused place to learn, practise, and track your GATE ECE preparation — completely free.</p><div className="hero-ctas"><button className="button button-primary" onClick={() => onStudy('maths')}>Start preparing free <Icon name="arrow" size={17} /></button><button className="button button-quiet" onClick={() => onNavigate('syllabus')}>Explore syllabus</button></div><div className="hero-trust"><span className="avatar-stack"><i>A</i><i>R</i><i>S</i></span><span>Built for the long game</span><span className="trust-star">✳</span><span>100% free, always</span></div></div>
-      <div className="hero-visual" aria-hidden="true"><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="orbit orbit-three"/><div className="atom atom-a">∿<small>EC</small></div><div className="atom atom-b">π<small>EM</small></div><div className="atom atom-c">ƒ<small>SS</small></div><div className="hero-score-card"><span className="score-kicker">YOUR PREP SCORE</span><div className="score-value">{subjectProgress}<small>%</small><span className="score-trend">↗ 4.8%</span></div><div className="score-bars"><i style={{height:'32%'}}/><i style={{height:'47%'}}/><i style={{height:'39%'}}/><i style={{height:'66%'}}/><i style={{height:'58%'}}/><i style={{height:'78%'}}/><i style={{height:'95%'}}/></div><span className="score-caption">Keep your momentum going</span></div><span className="visual-caption">ONE SESSION AT A TIME</span></div>
+      <div className="hero-visual" aria-hidden="true"><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="orbit orbit-three"/><div className="atom atom-a">∿<small>EC</small></div><div className="atom atom-b">π<small>EM</small></div><div className="atom atom-c">ƒ<small>SS</small></div><div className="hero-score-card"><span className="score-kicker">SYLLABUS COMPLETED</span><div className="score-value">{subjectProgress}<small>%</small></div><span className="score-caption">{subjectProgress ? 'Based on topics you marked complete' : 'Mark a topic complete to begin'}</span></div><span className="visual-caption">ONE SESSION AT A TIME</span></div>
       <div className="hero-watermark">ECE</div>
     </section>
 
-    <div className="stats-grid"><StatCard icon="bolt" label="Study streak" value={`${streak} days`} note={streak ? 'Keep your daily rhythm' : 'Start a streak today'} tone="orange"/><StatCard icon="timer" label="Hours studied" value={`${Math.floor(saved.studiedMinutes / 60)}h ${saved.studiedMinutes % 60}m`} note={`This week · goal ${saved.dailyGoal*7}h`} tone="blue"/><StatCard icon="book" label="Subjects covered" value={`${doneCount} / ${subjects.length}`} note="Keep ticking them off" tone="purple"/><StatCard icon="chart" label="Mock accuracy" value={`${saved.tests[0]?.score ?? '—'}${saved.tests.length ? '%' : ''}`} note={saved.tests.length ? `${saved.tests.length} tests completed` : 'Take your first mock'} tone="green"/></div>
+    <div className="stats-grid"><StatCard icon="chart" label="Syllabus completion" value={`${subjectProgress}%`} note={`${doneCount} subjects marked complete`} tone="blue"/><StatCard icon="bolt" label="Study streak" value={`${streak} days`} note={streak ? 'Keep your daily rhythm' : 'Start a streak today'} tone="orange"/><StatCard icon="book" label="Questions attempted" value={questionsAttempted} note={accuracy === null ? 'Practice attempts are saved here' : `${questionsCorrect} correct · ${accuracy}% accuracy`} tone="purple"/><StatCard icon="timer" label="Mock tests" value={saved.tests.length ? `${saved.tests[0].score}%` : '—'} note={saved.tests.length ? 'Latest practice set accuracy' : 'Take a practice test to begin'} tone="green"/></div>
     <ExamCountdown />
+    <section className="today-plan">
+      <div className="section-heading"><div><p className="eyebrow">YOUR DAILY PLAN</p><h2>Three focused targets</h2></div><span className="local-only-label">SAVED ON THIS DEVICE</span></div>
+      <div className="daily-plan-grid">{todayTargets.map(({ id, subject: targetSubject, topic, minutes, key }) => {
+        const complete = saved.dailyTargetCompletions.includes(key);
+        return <article className={`daily-plan-card ${complete ? 'is-complete' : ''}`} key={id}>
+          <button type="button" className="daily-plan-check" aria-label={`${complete ? 'Unmark' : 'Mark'} ${targetSubject.name} target complete`} aria-pressed={complete} onClick={() => onDailyTargetToggle(key)}>{complete && <Icon name="check" size={14}/>}</button>
+          <div className="daily-plan-copy"><span>{targetSubject.name}</span><strong>{topic}</strong><small>{minutes} min · {complete ? 'Completed today' : 'Target for today'}</small></div>
+          <button type="button" className="daily-plan-start" onClick={() => onStudy(targetSubject.id, topic)}>{complete ? 'Review' : 'Start'} <Icon name="arrow" size={13}/></button>
+        </article>;
+      })}</div>
+    </section>
 
     <div className="home-columns">
-      <section className="content-card continue-card"><div className="section-heading"><div><p className="eyebrow">PICK UP WHERE YOU LEFT OFF</p><h2>Continue learning</h2></div><button className="text-link" onClick={() => onNavigate('syllabus')}>All subjects <Icon name="arrow" size={14} /></button></div><div className="continue-subject"><div className="subject-orb orb-math">∫</div><div className="continue-copy"><span className="subject-kicker">ENGINEERING MATHEMATICS · 8 TOPICS</span><h3>Linear Algebra</h3><div className="progress-track"><i style={{width:'58%'}}/></div><small>58% complete <span>·</span> 22 min left</small></div><button className="round-arrow" onClick={() => onSubject('maths','syllabus')} aria-label="Continue Engineering Mathematics"><Icon name="arrow" size={17}/></button></div><div className="subject-shortcuts">{subjects.slice(1,4).map((item) => <button key={item.id} onClick={() => onSubject(item.id,'syllabus')}><span className={`mini-subject-icon tone-${item.tone}`}>{item.symbol}</span><span>{item.short}</span><span className="shortcut-progress">{item.progress}%</span></button>)}</div></section>
-      <DailyQuestion onNotice={onNotice} />
+      <section className="content-card continue-card"><div className="section-heading"><div><p className="eyebrow">{saved.lastAccessed ? 'PICK UP WHERE YOU LEFT OFF' : 'A GOOD PLACE TO START'}</p><h2>Continue learning</h2></div><button className="text-link" onClick={() => onNavigate('syllabus')}>All subjects <Icon name="arrow" size={14} /></button></div><div className="continue-subject"><div className={`subject-orb tone-bg-${nextSubject.tone}`}>{nextSubject.symbol}</div><div className="continue-copy"><span className="subject-kicker">{nextSubject.name.toUpperCase()} · {nextSubject.topics.length} TOPICS</span><h3>{nextTopic}</h3><div className="progress-track"><i style={{width:`${getSubjectProgress(nextSubject, saved)}%`}}/></div><small>{getSubjectProgress(nextSubject, saved)}% complete <span>·</span> {nextSubject.name}</small></div><button className="round-arrow" onClick={() => onStudy(nextSubject.id, nextTopic)} aria-label={`Continue ${nextTopic}`}><Icon name="arrow" size={17}/></button></div><div className="subject-shortcuts">{subjects.slice(1,4).map((item) => <button key={item.id} onClick={() => onSubject(item.id,'syllabus')}><span className={`mini-subject-icon tone-${item.tone}`}>{item.symbol}</span><span>{item.short}</span><span className="shortcut-progress">{getSubjectProgress(item, saved)}%</span></button>)}</div></section>
+      <DailyQuestion saved={saved} onNotice={onNotice} onAnswer={onDailyAnswer} />
     </div>
 
-    <div className="home-columns lower-columns"><section className="content-card syllabus-card"><div className="section-heading"><div><p className="eyebrow">THE ROADMAP</p><h2>Your syllabus</h2></div><button className="icon-link" aria-label="Open syllabus" onClick={() => onNavigate('syllabus')}><Icon name="arrow" size={16}/></button></div><div className="syllabus-overview"><div className="progress-ring" style={{'--progress': `${subjectProgress}%`}}><div><strong>{subjectProgress}%</strong><small>covered</small></div></div><div><strong>{doneCount} of {subjects.length} subjects completed</strong><p>Small, steady sessions make the syllabus feel lighter.</p><button className="text-link" onClick={() => onNavigate('syllabus')}>View your roadmap <Icon name="arrow" size={14}/></button></div></div><div className="subject-mini-grid">{subjects.slice(0,6).map((item) => <button key={item.id} onClick={() => onSubject(item.id,'syllabus')} className={saved.completedSubjects.includes(item.id) ? 'is-done' : ''}><i className={`subject-dot tone-${item.tone}`}>{saved.completedSubjects.includes(item.id) ? <Icon name="check" size={11}/> : item.symbol}</i><span>{item.short}</span><small>{item.progress}%</small></button>)}</div></section>
+    <div className="home-columns lower-columns"><section className="content-card syllabus-card"><div className="section-heading"><div><p className="eyebrow">THE ROADMAP</p><h2>Your syllabus</h2></div><button className="icon-link" aria-label="Open syllabus" onClick={() => onNavigate('syllabus')}><Icon name="arrow" size={16}/></button></div><div className="syllabus-overview"><div className="progress-ring" style={{'--progress': `${subjectProgress}%`}}><div><strong>{subjectProgress}%</strong><small>covered</small></div></div><div><strong>{doneCount} of {subjects.length} subjects marked complete</strong><p>Progress counts only the topics you mark complete.</p><button className="text-link" onClick={() => onNavigate('syllabus')}>View your roadmap <Icon name="arrow" size={14}/></button></div></div><div className="subject-mini-grid">{subjects.slice(0,6).map((item) => <button key={item.id} onClick={() => onSubject(item.id,'syllabus')} className={getSubjectProgress(item, saved) === 100 ? 'is-done' : ''}><i className={`subject-dot tone-${item.tone}`}>{getSubjectProgress(item, saved) === 100 ? <Icon name="check" size={11}/> : item.symbol}</i><span>{item.short}</span><small>{getSubjectProgress(item, saved)}%</small></button>)}</div></section>
       <section className="content-card updates-card"><div className="section-heading"><div><p className="eyebrow">STAY IN THE LOOP</p><h2>Latest updates</h2></div><span className="new-pill">2 new</span></div><a href={officialLinks.syllabus} target="_blank" rel="noreferrer" className="update-row"><span className="update-badge badge-violet">✳</span><span><strong>GATE 2027 syllabus has been revised</strong><small>Check the official EC syllabus before planning · 12 Oct</small></span><Icon name="external" size={14}/></a><a href={officialLinks.papers2026} target="_blank" rel="noreferrer" className="update-row"><span className="update-badge badge-green">↗</span><span><strong>GATE 2026 papers & answer keys are out</strong><small>Open the official archive to download · 18 Mar</small></span><Icon name="external" size={14}/></a><button className="text-link all-updates" onClick={() => onNotice('You are viewing the latest official GATE links.')}>All notifications <Icon name="arrow" size={14}/></button></section></div>
 
     <section className="video-strip"><div><span className="video-strip-icon"><Icon name="play" size={18}/></span><div><p className="eyebrow">CURATED, FREE & IN ENGLISH</p><h2>Good teachers. Zero paywall.</h2><p>Reputed channels, organised by subject so you can spend less time searching.</p></div></div><button className="button button-light" onClick={() => onNavigate('resources')}>Explore video library <Icon name="arrow" size={15}/></button></section>
@@ -370,11 +529,12 @@ function DoubtAssistant() {
 
 function StatCard({ icon, label, value, note, tone }) { return <article className="stat-card"><div className={`stat-icon tone-bg-${tone}`}><Icon name={icon} size={17}/></div><div className="stat-main"><span>{label}</span><strong>{value}</strong><small>{note}</small></div><span className={`stat-spark spark-${tone}`}><i/><i/><i/><i/><i/><i/></span></article>; }
 
-function SyllabusView({ saved, subject, onSelect, onComplete, onStudy }) {
+function SyllabusView({ saved, subject, onSelect, onComplete, onStudy, onTopicComplete }) {
+  const progress = getSubjectProgress(subject, saved);
   return <><PageHeading eyebrow="YOUR ROADMAP" title="Current GATE 2027 syllabus" copy="Stay aligned with the revised official syllabus. Track your coverage, one topic at a time." action={<a className="button button-outline" href={officialLinks.syllabus} target="_blank" rel="noreferrer">Official syllabus <Icon name="external" size={14}/></a>} />
     <div className="official-callout"><span className="callout-icon">✳</span><div><strong>Always in sync with the official source</strong><p>The GATE 2027 organizing institute has revised the test paper syllabi. This page links directly to the latest EC syllabus PDF.</p></div><span className="source-chip">IIT MADRAS · OFFICIAL</span></div>
-    <div className="syllabus-layout"><div className="subject-list-card content-card"><div className="list-card-head"><span>SUBJECTS <small>({subjects.length})</small></span><span>{saved.completedSubjects.length} done</span></div>{subjects.map((item,index) => <button className={`subject-list-row ${subject.id === item.id ? 'selected' : ''}`} key={item.id} onClick={() => onSelect(item.id)}><span className={`subject-list-symbol tone-${item.tone}`}>{item.symbol}</span><span className="subject-row-info"><strong>{item.name}</strong><small>{item.topics.length} topics · {item.weight}</small><i className="subject-row-track"><b style={{width:`${item.progress}%`}}/></i></span><span className="subject-row-percent">{saved.completedSubjects.includes(item.id) ? <Icon name="check" size={14}/> : `${item.progress}%`}</span></button>)}</div>
-      <section className="subject-detail content-card"><div className={`subject-detail-banner tone-bg-${subject.tone}`}><span className="detail-symbol">{subject.symbol}</span><div><span className="eyebrow">SUBJECT {String(subjects.findIndex((item)=>item.id===subject.id)+1).padStart(2,'0')} · {subject.weight.toUpperCase()}</span><h2>{subject.name}</h2><p>{subject.description}</p></div><span className="detail-progress">{saved.completedSubjects.includes(subject.id) ? 'Complete' : `${subject.progress}% covered`}</span></div><div className="detail-section-head"><div><p className="eyebrow">TOPIC CHECKLIST</p><h3>What you’ll cover</h3></div><span className="topic-count">{subject.topics.length} topics</span></div><div className="topic-grid">{subject.topics.map((topic,index) => <button key={topic} className={`topic-row ${(saved.completedSubjects.includes(subject.id) && index < Math.ceil(subject.topics.length*.62)) ? 'topic-done' : ''}`} onClick={() => onStudy(subject.id)}><span className="topic-checkbox">{saved.completedSubjects.includes(subject.id) && index < Math.ceil(subject.topics.length*.62) ? <Icon name="check" size={12}/> : null}</span><span>{topic}</span><Icon name="arrow" size={13}/></button>)}</div><div className="detail-footer"><a href={officialLinks.syllabus} target="_blank" rel="noreferrer" className="text-link">Open official EC syllabus PDF <Icon name="external" size={13}/></a><button className={`button ${saved.completedSubjects.includes(subject.id) ? 'button-success' : 'button-primary'}`} onClick={() => onComplete(subject.id)}>{saved.completedSubjects.includes(subject.id) ? <><Icon name="check" size={15}/> Mark as in progress</> : <>Mark subject complete <Icon name="check" size={15}/></>}</button></div></section></div>
+    <div className="syllabus-layout"><div className="subject-list-card content-card"><div className="list-card-head"><span>SUBJECTS <small>({subjects.length})</small></span><span>{subjects.filter((item) => getSubjectProgress(item, saved) === 100).length} done</span></div>{subjects.map((item) => { const itemProgress = getSubjectProgress(item, saved); return <button className={`subject-list-row ${subject.id === item.id ? 'selected' : ''}`} key={item.id} onClick={() => onSelect(item.id)}><span className={`subject-list-symbol tone-${item.tone}`}>{item.symbol}</span><span className="subject-row-info"><strong>{item.name}</strong><small>{item.topics.length} topics · {item.weight}</small><i className="subject-row-track"><b style={{width:`${itemProgress}%`}}/></i></span><span className="subject-row-percent">{itemProgress}%</span></button>; })}</div>
+      <section className="subject-detail content-card"><div className={`subject-detail-banner tone-bg-${subject.tone}`}><span className="detail-symbol">{subject.symbol}</span><div><span className="eyebrow">SUBJECT {String(subjects.findIndex((item)=>item.id===subject.id)+1).padStart(2,'0')} · {subject.weight.toUpperCase()}</span><h2>{subject.name}</h2><p>{subject.description}</p></div><span className="detail-progress">{progress}% complete</span></div><div className="detail-section-head"><div><p className="eyebrow">TOPIC CHECKLIST</p><h3>What you’ll cover</h3></div><span className="topic-count">{subject.topics.length} topics</span></div><div className="topic-grid">{subject.topics.map((topic) => { const completed = saved.completedSubjects.includes(subject.id) || saved.completedTopics.includes(`${subject.id}:${topic}`); return <div key={topic} className={`topic-row ${completed ? 'topic-done' : ''}`}><button type="button" className="topic-open" onClick={() => onStudy(subject.id, topic)}><span>{topic}</span><Icon name="arrow" size={13}/></button><button type="button" className="topic-checkbox" aria-label={`${completed ? 'Mark incomplete' : 'Mark complete'}: ${topic}`} aria-pressed={completed} onClick={() => onTopicComplete(subject.id, topic)}>{completed ? <Icon name="check" size={12}/> : null}</button></div>; })}</div><div className="detail-footer"><a href={officialLinks.syllabus} target="_blank" rel="noreferrer" className="text-link">Open official EC syllabus PDF <Icon name="external" size={13}/></a><button className={`button ${saved.completedSubjects.includes(subject.id) ? 'button-success' : 'button-primary'}`} onClick={() => onComplete(subject.id)}>{saved.completedSubjects.includes(subject.id) ? <><Icon name="check" size={15}/> Mark subject in progress</> : <>Mark subject complete <Icon name="check" size={15}/></>}</button></div></section></div>
     <div className="disclaimer-line"><Icon name="bolt" size={14}/> Subject topics are a study outline. Always confirm exact scope with the official PDF.</div>
   </>;
 }
@@ -429,31 +589,31 @@ function PyqView({ saved, initialQuery, onBookmark, onTest }) {
   const [subjectFilter,setSubjectFilter]=useState('All subjects');
   const [topicFilter,setTopicFilter]=useState('All topics');
   const [difficultyFilter,setDifficultyFilter]=useState('All levels');
-  const [yearFilter,setYearFilter]=useState('All years');
   const [marksFilter,setMarksFilter]=useState('Any marks');
+  const [typeFilter,setTypeFilter]=useState('Any type');
   const [archiveYear,setArchiveYear]=useState('2026');
   const [paperSet,setPaperSet]=useState('Main paper');
   const [search,setSearch]=useState(initialQuery);
   useEffect(()=>setSearch(initialQuery),[initialQuery]);
   const topics = subjectFilter==='All subjects' ? [...new Set(questions.map((q)=>q.topic))] : [...new Set(questions.filter((q)=>q.subject===subjectFilter).map((q)=>q.topic))];
-  const filtered = questions.filter((q)=> (subjectFilter==='All subjects'||q.subject===subjectFilter)&&(topicFilter==='All topics'||q.topic===topicFilter)&&(difficultyFilter==='All levels'||q.difficulty===difficultyFilter)&&(yearFilter==='All years'||String(q.year)===yearFilter)&&(marksFilter==='Any marks'||String(q.marks)===marksFilter)&&(!search||`${q.subject} ${q.topic} ${q.question} ${q.year}`.toLowerCase().includes(search.toLowerCase())));
+  const filtered = questions.filter((q)=> (subjectFilter==='All subjects'||q.subject===subjectFilter)&&(topicFilter==='All topics'||q.topic===topicFilter)&&(difficultyFilter==='All levels'||q.difficulty===difficultyFilter)&&(marksFilter==='Any marks'||String(q.marks)===marksFilter)&&(typeFilter==='Any type'||(q.type||'MCQ')===typeFilter)&&(!search||`${q.subject} ${q.topic} ${q.question}`.toLowerCase().includes(search.toLowerCase())));
   const paperSets=pyqPaperSets(archiveYear);
   const pdfUrl=pyqPdfUrl(archiveYear,paperSet==='Main paper'?'':paperSet);
-  const example = () => { setSearch('MOSFET');setSubjectFilter('Electronic Devices');setTopicFilter('All topics');setYearFilter('All years'); };
-  return <><PageHeading eyebrow="SMARTER PRACTICE STARTS HERE" title="Find your next question." copy="Choose a year and open its full paper with the answer key in the viewer. Topic filters below are a separate practice preview." action={<span className="free-badge">2007–2026 · KEY INCLUDED</span>} />
-    <div className="pyq-banner"><span className="pyq-spark">⌕</span><div><strong>Ask a better question.</strong><p>Try <button onClick={example}>“Show all MOSFET questions from 2015–2026.”</button> to see the topic filters in action.</p></div><span className="demo-tag">PRACTICE PREVIEW</span></div>
+  const example = () => { setSearch('MOSFET');setSubjectFilter('Electronic Devices');setTopicFilter('All topics'); };
+  return <><PageHeading eyebrow="SMARTER PRACTICE STARTS HERE" title="Find your next question." copy="Choose a year to open an archived paper above. The searchable topic bank below contains original practice examples and is not labelled with PYQ years." action={<span className="free-badge">OFFICIAL ARCHIVE + PRACTICE</span>} />
+    <div className="pyq-banner"><span className="pyq-spark">⌕</span><div><strong>Ask a better question.</strong><p>Try <button onClick={example}>“Show me MOSFET practice questions.”</button> to filter the local practice set.</p></div><span className="demo-tag">PRACTICE PREVIEW</span></div>
     <section className="content-card paper-library"><div className="paper-library-heading"><div><p className="eyebrow">FULL PAPER ARCHIVE</p><h2>Questions and answers, together.</h2><p>Choose any year from 2007–2026. The answer key is included at the end of each free PDF.</p></div><span className="paper-library-count"><strong>20</strong><small>YEARS</small></span></div><div className="paper-library-controls"><label>Exam year<select value={archiveYear} onChange={(event)=>{setArchiveYear(event.target.value);setPaperSet(pyqPaperSets(event.target.value)[0]);}}>{pyqYears.map((year)=><option key={year} value={year}>{year}</option>)}</select></label><label>Paper set<select value={paperSet} onChange={(event)=>setPaperSet(event.target.value)}>{paperSets.map((set)=><option key={set}>{set}</option>)}</select></label><div className="paper-answer-note"><span className="answer-check"><Icon name="check" size={12}/></span><span><strong>Answer key included</strong><small>Scroll to the last pages in the PDF</small></span></div></div><div className="paper-viewer-heading"><span><strong>GATE ECE {archiveYear}</strong><small>{paperSet==='Main paper'?'Question paper':paperSet} · Answer key at end</small></span><span className="paper-viewer-source">FREE PDF · EMBEDDED</span></div><div className="paper-viewer"><iframe key={pdfUrl} src={pdfUrl} title={`GATE ECE ${archiveYear} ${paperSet} question paper and answer key`} loading="lazy" referrerPolicy="no-referrer" /></div><div className="paper-library-foot"><span>PDF provided by <a href={officialLinks.pyqPdfArchive} target="_blank" rel="noreferrer">ExamGOAL’s free GATE ECE archive</a>.</span><span>For years with multiple sets, select a set above.</span></div></section>
-    <section className="content-card filters-card"><div className="filter-heading"><div><span className="eyebrow">BUILD YOUR QUESTION SET</span><h2>Filter practice questions</h2></div><button className="clear-filters" onClick={()=>{setSubjectFilter('All subjects');setTopicFilter('All topics');setDifficultyFilter('All levels');setYearFilter('All years');setMarksFilter('Any marks');setSearch('');}}>Clear filters <Icon name="close" size={13}/></button></div><div className="filter-controls"><label>Subject<select value={subjectFilter} onChange={(e)=>{setSubjectFilter(e.target.value);setTopicFilter('All topics');}}><option>All subjects</option>{subjects.map((s)=><option key={s.id}>{s.name}</option>)}</select></label><label>Topic<select value={topicFilter} onChange={(e)=>setTopicFilter(e.target.value)}><option>All topics</option>{topics.map((topic)=><option key={topic}>{topic}</option>)}</select></label><label>Difficulty<select value={difficultyFilter} onChange={(e)=>setDifficultyFilter(e.target.value)}><option>All levels</option>{['Easy','Medium','Hard'].map((x)=><option key={x}>{x}</option>)}</select></label><label>Year<select value={yearFilter} onChange={(e)=>setYearFilter(e.target.value)}><option>All years</option>{pyqYears.map((year)=><option key={year}>{year}</option>)}</select></label><label>Marks<select value={marksFilter} onChange={(e)=>setMarksFilter(e.target.value)}><option>Any marks</option><option value="1">1 mark</option><option value="2">2 marks</option></select></label><label className="filter-search">Search<input value={search} onChange={(e)=>setSearch(e.target.value)} placeholder="MOSFET, bandwidth..."/></label></div><div className="results-summary"><span><strong>{filtered.length}</strong> sample questions</span><span className="small-dot"/> <span>From the local preview bank</span><span className="results-spacer"/><button onClick={()=>onTest('Filtered practice set')} className="text-link">Practice this set <Icon name="arrow" size={14}/></button></div></section>
-    <div className="question-list">{filtered.map((item,index)=><article className="question-card" key={item.id}><div className="question-number">{String(index+1).padStart(2,'0')}</div><div className="question-content"><div className="question-tags"><span>{item.subject}</span><span>{item.topic}</span><span className={`difficulty-${item.difficulty.toLowerCase()}`}>{item.difficulty}</span></div><p>{item.question}</p><div className="question-options">{item.options.map((option,optionIndex)=><span key={optionIndex}><i>{String.fromCharCode(65+optionIndex)}</i>{option}</span>)}</div><details className="solution-details"><summary>View solution</summary><p>{item.solution}</p></details></div><div className="question-side"><span>{item.marks} MARK{item.marks===1?'':'S'}</span><small>{item.year} · Practice preview</small><button className={`bookmark-button ${saved.bookmarks.includes(item.id)?'is-bookmarked':''}`} onClick={()=>onBookmark(item.id)} aria-label="Bookmark question"><Icon name="bookmark" size={16}/></button></div></article>)}{filtered.length===0&&<div className="empty-state"><span className="empty-search"><Icon name="search" size={22}/></span><h3>No tagged questions in this preview yet.</h3><p>The PDF viewer above contains the complete year-wise paper and answer key. This smaller bank adds searchable topic and difficulty filters.</p></div>}</div>
+    <section className="content-card filters-card"><div className="filter-heading"><div><span className="eyebrow">BUILD YOUR QUESTION SET</span><h2>Filter practice questions</h2></div><button className="clear-filters" onClick={()=>{setSubjectFilter('All subjects');setTopicFilter('All topics');setDifficultyFilter('All levels');setMarksFilter('Any marks');setTypeFilter('Any type');setSearch('');}}>Clear filters <Icon name="close" size={13}/></button></div><div className="filter-controls"><label>Subject<select value={subjectFilter} onChange={(e)=>{setSubjectFilter(e.target.value);setTopicFilter('All topics');}}><option>All subjects</option>{subjects.map((s)=><option key={s.id}>{s.name}</option>)}</select></label><label>Topic<select value={topicFilter} onChange={(e)=>setTopicFilter(e.target.value)}><option>All topics</option>{topics.map((topic)=><option key={topic}>{topic}</option>)}</select></label><label>Question type<select value={typeFilter} onChange={(e)=>setTypeFilter(e.target.value)}><option>Any type</option>{['MCQ','MSQ','NAT'].map((type)=><option key={type}>{type}</option>)}</select></label><label>Difficulty<select value={difficultyFilter} onChange={(e)=>setDifficultyFilter(e.target.value)}><option>All levels</option>{['Easy','Medium','Hard'].map((x)=><option key={x}>{x}</option>)}</select></label><label>Marks<select value={marksFilter} onChange={(e)=>setMarksFilter(e.target.value)}><option>Any marks</option><option value="1">1 mark</option><option value="2">2 marks</option></select></label><label className="filter-search">Search<input value={search} onChange={(e)=>setSearch(e.target.value)} placeholder="MOSFET, bandwidth..."/></label></div><div className="results-summary"><span><strong>{filtered.length}</strong> sample questions</span><span className="small-dot"/> <span>Original local practice examples</span><span className="results-spacer"/><button onClick={()=>onTest('Filtered practice set',filtered)} className="text-link" disabled={!filtered.length}>Practice this set <Icon name="arrow" size={14}/></button></div></section>
+    <div className="question-list">{filtered.map((item,index)=><article className="question-card" key={item.id}><div className="question-number">{String(index+1).padStart(2,'0')}</div><div className="question-content"><div className="question-tags"><span>{item.subject}</span><span>{item.topic}</span><span>{item.type||'MCQ'}</span><span className={`difficulty-${item.difficulty.toLowerCase()}`}>{item.difficulty}</span></div><p>{item.question}</p>{item.options?.length>0?<div className="question-options">{item.options.map((option,optionIndex)=><span key={optionIndex}><i>{String.fromCharCode(65+optionIndex)}</i>{option}</span>)}</div>:<p className="nat-preview-note">Enter a numerical answer during practice.</p>}<details className="solution-details"><summary>View solution</summary><p>{item.solution}</p></details></div><div className="question-side"><span>{item.marks} MARK{item.marks===1?'':'S'}</span><small>Original practice</small><button className={`bookmark-button ${saved.bookmarks.includes(item.id)?'is-bookmarked':''}`} onClick={()=>onBookmark(item.id)} aria-label="Bookmark question"><Icon name="bookmark" size={16}/></button></div></article>)}{filtered.length===0&&<div className="empty-state"><span className="empty-search"><Icon name="search" size={22}/></span><h3>No tagged questions in this preview yet.</h3><p>The PDF viewer above contains the year-wise archived papers and answer keys. This smaller bank adds searchable topic and difficulty filters for original practice questions.</p></div>}</div>
   </>;
 }
-function TestsView({ saved, onStart }) {
+function TestsView({ saved, onStart, onReview }) {
   const testSubjects=['Digital Electronics','Analog Circuits','Signals & Systems','Communication Systems','Control Systems','Network Theory','Electronic Devices','Engineering Mathematics'];
   const latest=saved.tests[0];
-  return <><PageHeading eyebrow="BUILT FOR EXAM DAY" title="Practice with a purpose." copy="Choose a subject or full-length test built from recurring PYQ topics. Every attempt starts with a fresh set." action={<span className="free-badge">✳ NO PAYWALL. EVER.</span>} />
-    <section className="full-mock-banner"><div className="mock-banner-art"><span>65</span><i>Q</i></div><div className="mock-banner-content"><span className="eyebrow">THE FULL EXPERIENCE</span><h2>Full-length GATE mock</h2><p>Three hours. Sixty-five questions. A calm, focused exam environment.</p><div className="mock-specs"><span><Icon name="timer" size={14}/> 3 hours</span><span><Icon name="bolt" size={14}/> Negative marking</span><span><Icon name="chart" size={14}/> Detailed analysis</span><span><Icon name="check" size={14}/> Auto-submit</span></div></div><button className="button button-primary" onClick={()=>onStart('Full-length mock')}>Start full mock <Icon name="arrow" size={15}/></button><div className="mock-banner-grid"/></section>
+  return <><PageHeading eyebrow="BUILT FOR EXAM DAY" title="Practice with a purpose." copy="Choose a subject test or a timed 65-question simulation built from original practice examples. These sets are not verified GATE papers." action={<span className="free-badge">✳ NO PAYWALL. EVER.</span>} />
+    <section className="full-mock-banner"><div className="mock-banner-art"><span>65</span><i>Q</i></div><div className="mock-banner-content"><span className="eyebrow">TIMED PRACTICE SIMULATION</span><h2>65-question practice set</h2><p>Three-hour timer with original questions. This is not an official paper or verified exam distribution.</p><div className="mock-specs"><span><Icon name="timer" size={14}/> 3-hour timer</span><span><Icon name="bolt" size={14}/> MCQ negative marking</span><span><Icon name="chart" size={14}/> Detailed analysis</span><span><Icon name="check" size={14}/> Auto-submit</span></div></div><button className="button button-primary" onClick={()=>onStart('65-question practice simulation')}>Start practice set <Icon name="arrow" size={15}/></button><div className="mock-banner-grid"/></section>
     <div className="tests-layout"><section className="content-card subject-tests-card"><div className="section-heading"><div><p className="eyebrow">SHORT ON TIME?</p><h2>Subject tests</h2></div><span className="test-duration-label">10 QUESTIONS · 20 MIN</span></div><p className="section-intro">Zero in on one subject, build confidence, and get quick feedback.</p><div className="test-subject-grid">{testSubjects.map((name,index)=>{const item=subjects.find((x)=>x.name===name)||subjects.find((x)=>x.short.startsWith(name.split(' ')[0].slice(0,2).toUpperCase()));return <button className="test-subject" key={name} onClick={()=>onStart(`${name} subject test`)}><span className={`mini-subject-icon tone-${item?.tone||'blue'}`}>{item?.symbol||'∿'}</span><span><strong>{name}</strong><small>10 questions · mixed difficulty</small></span><span className="test-arrow"><Icon name="arrow" size={14}/></span></button>;})}</div></section>
-      <aside className="content-card recent-test-card"><div className="section-heading"><div><p className="eyebrow">KEEP YOUR EDGE</p><h2>Recent attempts</h2></div><span className="history-icon"><Icon name="chart" size={16}/></span></div>{saved.tests.length===0?<div className="no-attempts"><span className="empty-ring"><Icon name="timer" size={20}/></span><strong>Your first score is a starting point.</strong><p>Take a quick diagnostic to see where you are today.</p><button className="text-link" onClick={()=>onStart('Quick diagnostic')}>Start a quick test <Icon name="arrow" size={13}/></button></div>:<div className="recent-test-content"><div className="recent-score"><strong>{latest.score}%</strong><span>latest accuracy</span><small>{latest.name} · {latest.date}</small></div><div className="recent-insights"><span><b>{latest.correct}</b> correct</span><span><b>{latest.wrong}</b> to review</span><span><b>{latest.duration}</b> used</span></div><button className="button button-outline full-button" onClick={()=>onStart('Quick diagnostic')}>Take another test <Icon name="arrow" size={14}/></button></div>}</aside></div>
+      <aside className="content-card recent-test-card"><div className="section-heading"><div><p className="eyebrow">KEEP YOUR EDGE</p><h2>Recent attempts</h2></div><span className="history-icon"><Icon name="chart" size={16}/></span></div>{saved.tests.length===0?<div className="no-attempts"><span className="empty-ring"><Icon name="timer" size={20}/></span><strong>Your first score is a starting point.</strong><p>Take a quick diagnostic to see where you are today.</p><button className="text-link" onClick={()=>onStart('Quick diagnostic')}>Start a quick test <Icon name="arrow" size={13}/></button></div>:<div className="recent-test-content"><div className="recent-score"><strong>{latest.score}%</strong><span>latest accuracy</span><small>{latest.name} · {latest.date}</small></div><div className="recent-insights"><span><b>{latest.correct}</b> correct</span><span><b>{latest.wrong}</b> to review</span><span><b>{latest.duration}</b> used</span></div><div className="test-history-list">{saved.tests.slice(0,5).map((attempt,index)=><button key={`${attempt.setNumber||index}-${attempt.date}-${index}`} onClick={()=>onReview(attempt)} aria-label={`Review ${attempt.name}, ${attempt.score}% accuracy, ${attempt.date}`}><span>{attempt.name}<small>{attempt.date} · {attempt.attempted}/{attempt.total} answered</small></span><strong>{attempt.score}% <Icon name="arrow" size={12}/></strong></button>)}</div><button className="button button-outline full-button" onClick={()=>onStart('Quick diagnostic')}>Take another test <Icon name="arrow" size={14}/></button></div>}</aside></div>
     <div className="test-analysis-note"><span><Icon name="chart" size={16}/></span><p><strong>Fresh sets, recurring PYQ concepts.</strong> Each attempt uses original question variants with new values and wording; these are not copied past-paper questions.</p><button className="text-link" onClick={()=>onStart('Quick diagnostic')}>Try a sample <Icon name="arrow" size={13}/></button></div>
   </>;
 }
@@ -463,39 +623,59 @@ function PlannerView({ saved, onTarget, onDailyGoal, onNavigate, onSubject }) {
   const monday = new Date();
   monday.setDate(monday.getDate()-((monday.getDay()+6)%7));
   const weekLabel = new Intl.DateTimeFormat('en-IN',{month:'long',day:'numeric',year:'numeric'}).format(monday);
+  const todayIndex = (new Date().getDay()+6)%7;
   const tasks = [{day:'Mon',subject:'Network Theory',task:'Nodal analysis + 10 PYQs',time:'2h'}, {day:'Tue',subject:'Engineering Mathematics',task:'Eigenvalues & eigenvectors',time:'2h'}, {day:'Wed',subject:'Analog Circuits',task:'BJT biasing · revise notes',time:'2.5h'}, {day:'Thu',subject:'Signals & Systems',task:'Fourier transform practice',time:'2h'}, {day:'Fri',subject:'Digital Circuits',task:'Sequential logic · subject test',time:'2.5h'}, {day:'Sat',subject:'Communication Systems',task:'AM / FM problem set',time:'3h'}, {day:'Sun',subject:'Weekly review',task:'Mock test + weak topic review',time:'3h'}];
   const rankPlan = saved.targetRank === 'AIR <100' ? 'intensive' : saved.targetRank === 'AIR <1000' ? 'balanced' : 'focused';
+  const visibleTasks = tasks.slice(0,rankPlan==='intensive'?7:rankPlan==='balanced'?5:6);
+  const scheduledHours = visibleTasks.reduce((total, task) => total + Number.parseFloat(task.time), 0);
   return <><PageHeading eyebrow="A PLAN YOU CAN ACTUALLY FOLLOW" title="Your study plan." copy="A realistic weekly rhythm, tuned to your target rank and your daily study goal." action={<span className="plan-live"><i/> GENERATED FOR YOU</span>} />
     <div className="planner-layout"><section className="content-card planner-controls"><span className="eyebrow">FIRST, SET YOUR TARGET</span><h2>What are you aiming for?</h2><p>A target gives your plan a useful pace. You can change it anytime.</p><div className="rank-options">{[{rank:'AIR <100',tag:'AMBITIOUS',pace:'32 hrs / week'},{rank:'AIR <500',tag:'STEADY',pace:'28 hrs / week'},{rank:'AIR <1000',tag:'BALANCED',pace:'22 hrs / week'}].map((option)=><button className={`rank-option ${saved.targetRank===option.rank?'selected':''}`} key={option.rank} onClick={()=>onTarget(option.rank)}><span className="radio"><i/></span><span><strong>{option.rank}</strong><small>{option.tag}</small></span><span className="rank-pace">{option.pace}</span></button>)}</div><div className="goal-setting"><span><strong>Daily study goal</strong><small>Keep the pace sustainable.</small></span><div className="goal-stepper"><button onClick={()=>onDailyGoal(saved.dailyGoal-1)} aria-label="Decrease daily study goal" disabled={saved.dailyGoal<=1}>−</button><strong>{saved.dailyGoal}h</strong><button onClick={()=>onDailyGoal(saved.dailyGoal+1)} aria-label="Increase daily study goal" disabled={saved.dailyGoal>=12}>+</button></div></div><div className="planner-footnote"><span>✳</span><p>This is a suggested plan. Move sessions around to fit your week.</p></div></section>
-    <section className="content-card week-plan-card"><div className="week-plan-header"><div><span className="eyebrow">YOUR PERSONAL ROADMAP</span><h2>This week at a glance</h2><p>Week of {weekLabel} <span>·</span> {rankPlan} pace</p></div><button className="button button-primary" onClick={()=>onNavigate('progress')}>View progress <Icon name="arrow" size={14}/></button></div><div className="week-days">{week.map((day,index)=><div className={`week-day ${index===0?'today':''}`} key={day}><span>{day}</span><i className={index<2?'day-done':''}>{index<2?<Icon name="check" size={11}/>:index+1}</i><small>{index===6?'3h':index===5?'3h':index===2?'2.5h':'2h'}</small></div>)}</div><div className="plan-task-list">{tasks.slice(0,rankPlan==='intensive'?7:rankPlan==='balanced'?5:6).map((task,index)=><div className={`plan-task ${index===0?'current':''}`} key={task.day}><span className="task-day">{task.day}</span><span className="task-rail"><i/></span><span className="task-copy"><strong>{task.subject}</strong><small>{task.task}</small></span><span className="task-time"><Icon name="timer" size={13}/>{task.time}</span><button className="task-action" aria-label={`Open ${task.subject}`} onClick={()=>onNavigate('syllabus')}><Icon name="arrow" size={14}/></button></div>)}</div><div className="plan-summary"><span><Icon name="bolt" size={15}/></span><p><strong>One week at a time.</strong> Your plan includes focused study, practice, and time to review.</p><span className="week-hours">18.5 <small>hrs scheduled</small></span></div></section></div>
+    <section className="content-card week-plan-card"><div className="week-plan-header"><div><span className="eyebrow">YOUR PERSONAL ROADMAP</span><h2>This week at a glance</h2><p>Week of {weekLabel} <span>·</span> {rankPlan} pace</p></div><button className="button button-primary" onClick={()=>onNavigate('progress')}>View progress <Icon name="arrow" size={14}/></button></div><div className="week-days">{week.map((day,index)=>{ const date=new Date(monday); date.setDate(monday.getDate()+index); const dateKey=dayKey(date); const studied=saved.studySessions.some((session)=>session.date===dateKey)||saved.dailyTargetCompletions.some((key)=>key.startsWith(`${dateKey}:`)); return <div className={`week-day ${index===todayIndex?'today':''}`} key={day}><span>{day}</span><i className={studied?'day-done':''}>{studied?<Icon name="check" size={11}/>:index+1}</i><small>{tasks[index].time}</small></div>; })}</div><div className="plan-task-list">{visibleTasks.map((task,index)=>{ const taskSubject=subjects.find((item)=>item.name===task.subject); return <div className={`plan-task ${index===todayIndex?'current':''}`} key={task.day}><span className="task-day">{task.day}</span><span className="task-rail"><i/></span><span className="task-copy"><strong>{task.subject}</strong><small>{task.task}</small></span><span className="task-time"><Icon name="timer" size={13}/>{task.time}</span><button className="task-action" aria-label={`Open ${task.subject}`} onClick={()=>taskSubject?onSubject(taskSubject.id):onNavigate('progress')}><Icon name="arrow" size={14}/></button></div>; })}</div><div className="plan-summary"><span><Icon name="bolt" size={15}/></span><p><strong>One week at a time.</strong> Your plan is a suggested schedule; finished study days reflect your saved activity.</p><span className="week-hours">{scheduledHours} <small>hrs scheduled</small></span></div></section></div>
   </>;
 }
 
 function ProgressView({ saved, onNavigate, onSubject }) {
-  const done = saved.completedSubjects.length;
+  const done = subjects.filter((item) => getSubjectProgress(item, saved) === 100).length;
   const accuracy = saved.tests.length ? saved.tests.reduce((sum,test)=>sum+test.score,0)/saved.tests.length : 0;
   const weeklyMinutes = getWeekStudyMinutes(saved.studySessions);
   const weekTotal = weeklyMinutes.reduce((sum,minutes)=>sum+minutes,0);
   const goalMinutes = saved.dailyGoal*60;
   const chartMax = Math.max(goalMinutes,...weeklyMinutes,60);
   const streak = getStudyStreak(saved.studySessions);
+  const topicStats = {};
+  saved.tests.flatMap((test) => test.review || []).filter((item) => item.answered).forEach((item) => {
+    const key = item.subject || 'Unknown subject';
+    topicStats[key] ||= { attempted: 0, correct: 0, topics: {} };
+    topicStats[key].attempted += 1;
+    if (item.correct) topicStats[key].correct += 1;
+    topicStats[key].topics[item.topic] ||= { attempted: 0, correct: 0 };
+    topicStats[key].topics[item.topic].attempted += 1;
+    if (item.correct) topicStats[key].topics[item.topic].correct += 1;
+  });
+  const subjectStats = Object.entries(topicStats).map(([name, stats]) => ({
+    name,
+    ...stats,
+    accuracy: Math.round(stats.correct / stats.attempted * 100),
+    topics: Object.entries(stats.topics).map(([topic, value]) => ({ topic, ...value, accuracy: Math.round(value.correct / value.attempted * 100) })),
+  })).sort((a,b)=>a.accuracy-b.accuracy);
   return <><PageHeading eyebrow="YOUR WORK, ADDING UP" title="Look how far you’ve come." copy="A clear view of your consistency, study hours, and the topics that deserve another look." action={<button className="button button-outline" onClick={()=>onNavigate('planner')}>Open study plan <Icon name="arrow" size={14}/></button>} />
-    <div className="progress-kpis"><article><span className="kpi-top"><span className="stat-icon tone-bg-orange"><Icon name="bolt" size={16}/></span>Study streak</span><strong>{streak} <small>days</small></strong><p>{streak?'One session keeps it going.':'Study today to start a streak.'}</p><SparkBars tone="orange"/></article><article><span className="kpi-top"><span className="stat-icon tone-bg-blue"><Icon name="timer" size={16}/></span>Total focus time</span><strong>{Math.floor(saved.studiedMinutes/60)}<small>h</small> {saved.studiedMinutes%60}<small>m</small></strong><p>{saved.tests.length} mock tests completed</p><SparkBars tone="blue"/></article><article><span className="kpi-top"><span className="stat-icon tone-bg-green"><Icon name="book" size={16}/></span>Subjects covered</span><strong>{done}<small> / {subjects.length}</small></strong><p>{Math.round(done/subjects.length*100)}% syllabus coverage</p><SparkBars tone="green"/></article><article><span className="kpi-top"><span className="stat-icon tone-bg-purple"><Icon name="chart" size={16}/></span>Mock accuracy</span><strong>{saved.tests.length?Math.round(accuracy):'—'}<small>{saved.tests.length?'%':' '}</small></strong><p>{saved.tests.length?'Average across attempts':'Take a test to begin'}</p><SparkBars tone="purple"/></article></div>
-    <div className="progress-two-col"><section className="content-card study-chart-card"><div className="section-heading"><div><span className="eyebrow">CONSISTENCY BEATS CRAMMING</span><h2>Study hours</h2></div><span className="chart-range">THIS WEEK</span></div><div className="hours-chart"><div className="chart-y"><span>{saved.dailyGoal}h</span><span>{Math.ceil(saved.dailyGoal*.75)}h</span><span>{Math.ceil(saved.dailyGoal*.5)}h</span><span>{Math.ceil(saved.dailyGoal*.25)}h</span><span>0</span></div><div className="chart-columns">{['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map((day,index)=><div className="chart-day" key={day}><div className="bar-pair"><i style={{height:`${Math.min(100,Math.max(2,weeklyMinutes[index]/chartMax*100))}%`}}/><i style={{height:`${Math.min(100,goalMinutes/chartMax*100)}%`}}/></div><span>{day}</span></div>)}</div></div><div className="chart-legend"><span><i/> Study time</span><span><i/> Daily goal</span><strong>{Math.floor(weekTotal/60)}h {weekTotal%60}m <small>of {saved.dailyGoal*7}h goal</small></strong></div></section>
-      <section className="content-card weak-topics-card"><div className="section-heading"><div><span className="eyebrow">WHERE TO FOCUS NEXT</span><h2>Suggested review</h2></div><span className="focus-chip">FOCUS</span></div><p className="weak-intro">Your unmarked topics are a good place to start. Keep your revision focused.</p>{subjects.filter((s)=>!saved.completedSubjects.includes(s.id)).slice(0,4).map((item,index)=><div className="weak-topic-row" key={item.id}><span className={`weak-icon tone-${item.tone}`}>{item.symbol}</span><span><strong>{item.name}</strong><small>{item.topics[index%item.topics.length]}</small></span><span className="weak-bar"><i style={{width:`${[34,48,56,62][index]}%`}}/></span><button aria-label={`Study ${item.name}`} onClick={()=>onNavigate('syllabus')}><Icon name="arrow" size={13}/></button></div>)}<button className="text-link full-focus-link" onClick={()=>onNavigate('syllabus')}>View full syllabus <Icon name="arrow" size={13}/></button></section></div>
+    <div className="progress-kpis"><article><span className="kpi-top"><span className="stat-icon tone-bg-orange"><Icon name="bolt" size={16}/></span>Study streak</span><strong>{streak} <small>days</small></strong><p>{streak?'One session keeps it going.':'Study today to start a streak.'}</p></article><article><span className="kpi-top"><span className="stat-icon tone-bg-blue"><Icon name="timer" size={16}/></span>Total focus time</span><strong>{Math.floor(saved.studiedMinutes/60)}<small>h</small> {saved.studiedMinutes%60}<small>m</small></strong><p>{saved.tests.length} practice tests completed</p></article><article><span className="kpi-top"><span className="stat-icon tone-bg-green"><Icon name="book" size={16}/></span>Subjects completed</span><strong>{done}<small> / {subjects.length}</small></strong><p>{getOverallProgress(saved)}% syllabus coverage</p></article><article><span className="kpi-top"><span className="stat-icon tone-bg-purple"><Icon name="chart" size={16}/></span>Mock accuracy</span><strong>{saved.tests.length?Math.round(accuracy):'—'}<small>{saved.tests.length?'%':' '}</small></strong><p>{saved.tests.length?'Average across attempts':'Take a test to begin'}</p></article></div>
+    <div className="progress-two-col"><section className="content-card study-chart-card"><div className="section-heading"><div><span className="eyebrow">CONSISTENCY BEATS CRAMMING</span><h2>Study hours</h2></div><span className="chart-range">THIS WEEK</span></div><div className="hours-chart"><div className="chart-y"><span>{saved.dailyGoal}h</span><span>{Math.ceil(saved.dailyGoal*.75)}h</span><span>{Math.ceil(saved.dailyGoal*.5)}h</span><span>{Math.ceil(saved.dailyGoal*.25)}h</span><span>0</span></div><div className="chart-columns">{['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map((day,index)=><div className="chart-day" key={day}><div className="bar-pair"><i style={{height:`${weeklyMinutes[index]===0?0:Math.min(100,weeklyMinutes[index]/chartMax*100)}%`}}/><i style={{height:`${Math.min(100,goalMinutes/chartMax*100)}%`}}/></div><span>{day}</span></div>)}</div></div><div className="chart-legend"><span><i/> Study time</span><span><i/> Daily goal</span><strong>{Math.floor(weekTotal/60)}h {weekTotal%60}m <small>of {saved.dailyGoal*7}h goal</small></strong></div></section>
+      <section className="content-card weak-topics-card"><div className="section-heading"><div><span className="eyebrow">WHERE TO FOCUS NEXT</span><h2>Suggested review</h2></div><span className="focus-chip">FOCUS</span></div><p className="weak-intro">Start with subjects that still have uncompleted topics.</p>{subjects.filter((item)=>getSubjectProgress(item,saved)<100).sort((a,b)=>getSubjectProgress(a,saved)-getSubjectProgress(b,saved)).slice(0,4).map((item)=>{ const topic=item.topics.find((name)=>!saved.completedTopics.includes(`${item.id}:${name}`))||item.topics[0]; const progress=getSubjectProgress(item,saved); return <div className="weak-topic-row" key={item.id}><span className={`weak-icon tone-${item.tone}`}>{item.symbol}</span><span><strong>{item.name}</strong><small>{topic} · {progress}% complete</small></span><span className="weak-bar"><i style={{width:`${progress}%`}}/></span><button aria-label={`Study ${topic} in ${item.name}`} onClick={()=>onSubject(item.id)}><Icon name="arrow" size={13}/></button></div>; })}{done===subjects.length&&<p className="weak-intro">All syllabus topics are marked complete. Revisit any subject for review.</p>}<button className="text-link full-focus-link" onClick={()=>onNavigate('syllabus')}>View full syllabus <Icon name="arrow" size={13}/></button></section></div>
+    <section className="content-card subject-analytics"><div className="section-heading"><div><span className="eyebrow">BASED ON SAVED ANSWERS</span><h2>Subject performance</h2></div><button className="text-link" onClick={()=>onNavigate('mistakes')}>Review mistakes <Icon name="arrow" size={13}/></button></div>{subjectStats.length?subjectStats.map((item)=><article className="analytics-subject" key={item.name}><div><strong>{item.name}</strong><span>{item.correct}/{item.attempted} correct · {item.accuracy}%</span></div><i><b style={{width:`${item.accuracy}%`}}/></i><small>{item.topics.sort((a,b)=>a.accuracy-b.accuracy).slice(0,2).map((topic)=>`${topic.topic}: ${topic.accuracy}%`).join(' · ')}</small></article>):<div className="empty-state"><h3>No topic analytics yet.</h3><p>Complete a practice attempt to see accuracy derived from saved question responses. Older attempts without answer details are excluded.</p></div>}</section>
     <div className="progress-bottom-row"><div className="content-card streak-card"><div className="streak-flame">✦</div><div><span className="eyebrow">YOUR CURRENT STREAK</span><strong>{streak} {streak===1?'day':'days'} in a row</strong><p>{streak?'Come back tomorrow and keep it going.':'Study for 25 minutes to begin.'}</p></div><div className="streak-days">{['M','T','W','T','F','S','S'].map((day,index)=><i className={weeklyMinutes[index]>0?'filled':''} key={`${day}${index}`}>{weeklyMinutes[index]>0?<Icon name="check" size={11}/>:day}</i>)}</div></div><div className="content-card goal-card"><span className="goal-icon">◎</span><div><span className="eyebrow">THIS WEEK’S GOAL</span><strong>Build your rhythm</strong><p>Targeting {saved.targetRank} · {saved.dailyGoal}h daily</p></div><button className="text-link" onClick={()=>onNavigate('planner')}>Adjust <Icon name="arrow" size={13}/></button></div></div>
   </>;
 }
 
-function SparkBars({tone}) { return <div className={`kpi-spark ${tone}`}>{[24,40,32,61,48,78,66,100,78,87,62,96,71,88,77].map((h,index)=><i key={index} style={{height:`${h}%`}}/>)}</div>; }
-
-function DailyQuestion({onNotice}) {
-  const [answer,setAnswer]=useState(null);
-  const [submitted,setSubmitted]=useState(false);
+function DailyQuestion({saved,onNotice,onAnswer}) {
   const today=new Date();
   const monthLabel=new Intl.DateTimeFormat('en-IN',{month:'short'}).format(today).toUpperCase();
+  const questionId=`daily-${dayKey(today)}`;
+  const previousAnswer=saved.answeredQuestions.find((item)=>item.id===questionId);
+  const [answer,setAnswer]=useState(previousAnswer?.selected ?? null);
+  const [submitted,setSubmitted]=useState(Boolean(previousAnswer));
   const options=['Its real part is negative for all ω','Its real part is non-negative for Re(s) > 0'];
-  const handleSubmit=()=>{if(answer===null){onNotice('Choose an answer first.');return;}setSubmitted(true);};
+  const handleSubmit=()=>{if(answer===null){onNotice('Choose an answer first.');return;}setSubmitted(true);onAnswer({id:questionId,date:dayKey(today),selected:answer,correct:answer===1});};
   return <section className="content-card daily-card"><div className="section-heading"><div><p className="eyebrow">A LITTLE PRACTICE, EVERY DAY</p><h2>Question of the day</h2></div><span className="date-stamp"><span>{monthLabel}</span><strong>{today.getDate()}</strong></span></div><div className="question-meta"><span>NETWORK THEORY</span><span>1 MARK</span><span>MCQ</span></div><p className="daily-question">For a passive two-terminal network, the driving-point impedance is a positive real function. Which property must it satisfy?</p><div className="daily-options">{options.map((option,index)=><button key={index} className={`daily-option ${answer===index?'selected':''} ${submitted&&index===1?'correct':''} ${submitted&&answer===index&&index!==1?'incorrect':''}`} onClick={()=>{if(!submitted)setAnswer(index);}}><span>{String.fromCharCode(65+index)}</span>{option}</button>)}</div>{submitted&&<p className={`daily-feedback ${answer===1?'correct':'incorrect'}`}>{answer===1?'That’s right.':'Not quite.'} A positive real function has non-negative real part when Re(s) &gt; 0.</p>}<button className="button button-primary full-button" onClick={submitted?()=>{setAnswer(null);setSubmitted(false);}:handleSubmit}>{submitted?'Try again':'Check answer'} <Icon name={submitted?'check':'arrow'} size={15}/></button></section>;
 }
 
@@ -504,10 +684,31 @@ function MobileNav({view,onNavigate}) { return <nav className="mobile-bottom-nav
 function Modal({ modal, saved, onClose, onStudyDone, onTestDone, onNextTest }) {
   if (modal.type==='video') return <VideoModal video={modal.video} onClose={onClose} />;
   if (modal.type==='note') return <PopulatedNoteModal {...modal} saved={saved} onClose={onClose} />;
-  if (modal.type==='study') return <StudyModal subject={subjects.find((item)=>item.id===modal.subjectId)||subjects[0]} onClose={onClose} onDone={onStudyDone}/>;
+  if (modal.type==='study') return <StudyModal subject={subjects.find((item)=>item.id===modal.subjectId)||subjects[0]} topic={modal.topic} onClose={onClose} onDone={onStudyDone}/>;
   if (modal.type==='test') return <TestModal modal={modal} saved={saved} onClose={onClose} onDone={onTestDone}/>;
   if (modal.type==='result') return <ResultModal result={modal.result} onClose={onClose} onNextTest={onNextTest}/>;
   return null;
+}
+
+function hasResponse(question, response) {
+  if (response === undefined || response === null) return false;
+  if (question.type === 'MSQ') return Array.isArray(response) && response.length > 0;
+  if (question.type === 'NAT') return String(response).trim() !== '';
+  return true;
+}
+
+function isCorrectAnswer(question, response) {
+  if (!hasResponse(question, response)) return false;
+  if (question.type === 'MSQ') {
+    return Array.isArray(response)
+      && response.length === question.answer.length
+      && response.every((choice) => question.answer.includes(choice));
+  }
+  if (question.type === 'NAT') {
+    const value = Number(response);
+    return Number.isFinite(value) && Math.abs(value - question.answer) <= (question.tolerance ?? 0);
+  }
+  return response === question.answer;
 }
 
 function VideoModal({ video, onClose }) {
@@ -536,35 +737,143 @@ function PopulatedNoteModal({subject,kind,saved,onClose}) {
     <div className="note-reader-topics"><span>SYLLABUS TOPICS</span><p>{subject.topics.join(' · ')}</p></div></div><div className="modal-footer"><span className="local-only-label">{saved.offlineNotes.includes(key)?'SAVED ON THIS DEVICE':'READING PREVIEW'}</span><button className="button button-primary" onClick={onClose}>Done revising <Icon name="check" size={14}/></button></div></section></div>;
 }
 
-function StudyModal({subject,onClose,onDone}) {
+function StudyModal({subject,topic,onClose,onDone}) {
   const [seconds,setSeconds]=useState(25*60);
   const [running,setRunning]=useState(false);
   useEffect(()=>{if(!running)return undefined;const timer=window.setInterval(()=>setSeconds((value)=>{if(value<=1){setRunning(false);return 0;}return value-1;}),1000);return()=>window.clearInterval(timer);},[running]);
   const mm=String(Math.floor(seconds/60)).padStart(2,'0');const ss=String(seconds%60).padStart(2,'0');
   const elapsedMinutes=Math.floor((25*60-seconds)/60);
-  return <div className="modal-backdrop" onMouseDown={(e)=>{if(e.target===e.currentTarget)onClose();}}><section className="modal study-modal" role="dialog" aria-modal="true" aria-labelledby="study-title"><div className="modal-top"><span className="modal-brand"><i>✳</i> FOCUS SESSION</span><button className="icon-action" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><div className="study-modal-body"><span className={`subject-symbol-large tone-bg-${subject.tone}`}>{subject.symbol}</span><span className="eyebrow">25 MIN · ONE FOCUSED SESSION</span><h2 id="study-title">Study {subject.name}</h2><p>Start with one topic. No pressure to finish the whole subject today.</p><div className="focus-timer"><strong>{mm}:{ss}</strong><span>{seconds===0?'SESSION COMPLETE':running?'FOCUS IN PROGRESS':'READY WHEN YOU ARE'}</span></div><div className="focus-topic"><span>UP NEXT</span><strong>{subject.topics[0]}</strong><p>{subject.summary}</p></div></div><div className="modal-footer"><button className="button button-outline" onClick={()=>{if(seconds===0){setSeconds(25*60);setRunning(false);}else setRunning((value)=>!value);}}>{running?'Pause session':seconds===0?'Restart session':'Start focus timer'}</button><button className="button button-primary" disabled={elapsedMinutes===0} onClick={()=>onDone(elapsedMinutes)}>Save session <Icon name="check" size={14}/></button></div></section></div>;
+  return <div className="modal-backdrop" onMouseDown={(e)=>{if(e.target===e.currentTarget)onClose();}}><section className="modal study-modal" role="dialog" aria-modal="true" aria-labelledby="study-title"><div className="modal-top"><span className="modal-brand"><i>✳</i> FOCUS SESSION</span><button className="icon-action" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><div className="study-modal-body"><span className={`subject-symbol-large tone-bg-${subject.tone}`}>{subject.symbol}</span><span className="eyebrow">25 MIN · ONE FOCUSED SESSION</span><h2 id="study-title">Study {subject.name}</h2><p>Start with one topic. No pressure to finish the whole subject today.</p><div className="focus-timer"><strong>{mm}:{ss}</strong><span>{seconds===0?'SESSION COMPLETE':running?'FOCUS IN PROGRESS':'READY WHEN YOU ARE'}</span></div><div className="focus-topic"><span>UP NEXT</span><strong>{topic || subject.topics[0]}</strong><p>{subject.summary}</p></div></div><div className="modal-footer"><button className="button button-outline" onClick={()=>{if(seconds===0){setSeconds(25*60);setRunning(false);}else setRunning((value)=>!value);}}>{running?'Pause session':seconds===0?'Restart session':'Start focus timer'}</button><button className="button button-primary" disabled={elapsedMinutes===0} onClick={()=>onDone(elapsedMinutes)}>Save session <Icon name="check" size={14}/></button></div></section></div>;
 }
 
 function TestModal({modal,saved,onClose,onDone}) {
-  const sequence=modal.sequence ?? (saved.mockSetSequence||0);
-  const variantStart=modal.variantStart ?? (saved.mockVariantCursor||0);
-  const {questions:testQuestions,total,fullLength:full}=generateMockQuestionSet(modal.test,{sequence,variantStart});
-  const [index,setIndex]=useState(0);
-  const [answers,setAnswers]=useState({});
-  const [elapsed,setElapsed]=useState(0);
-  const [remaining,setRemaining]=useState(full?3*60*60:20*60);
-  const [confirmSubmit,setConfirmSubmit]=useState(false);
-  const submittedRef=useRef(false);
-  useEffect(()=>{const interval=window.setInterval(()=>{setElapsed((time)=>time+1);setRemaining((time)=>Math.max(0,time-1));},1000);return()=>window.clearInterval(interval);},[]);
-  const timeLabel=full?`${String(Math.floor(remaining/3600)).padStart(2,'0')}:${String(Math.floor((remaining%3600)/60)).padStart(2,'0')}:${String(remaining%60).padStart(2,'0')}`:`${String(Math.floor(remaining/60)).padStart(2,'0')}:${String(remaining%60).padStart(2,'0')}`;
-  const current=testQuestions[index];
-  const submit=()=>{if(submittedRef.current)return;submittedRef.current=true;const attempted=Object.entries(answers);const correct=attempted.filter(([qId,option])=>{const q=testQuestions.find((item)=>item.id===qId);return q&&q.answer===option;}).length;const wrong=attempted.length-correct;const incorrectTopics=[...new Set(attempted.filter(([qId,option])=>{const q=testQuestions.find((item)=>item.id===qId);return q&&q.answer!==option;}).map(([qId])=>testQuestions.find((item)=>item.id===qId)?.topic).filter(Boolean))];const maxMarks=attempted.reduce((sum,[qId])=>sum+(testQuestions.find((item)=>item.id===qId)?.marks||1),0);const netMarks=attempted.reduce((sum,[qId,option])=>{const q=testQuestions.find((item)=>item.id===qId);if(!q)return sum;return sum+(q.answer===option?q.marks:-(q.marks===1?1/3:2/3));},0);const result={name:modal.test,score:attempted.length?Math.round((correct/attempted.length)*100):0,correct,wrong,attempted:attempted.length,total,duration:`${Math.floor(elapsed/60)}m ${elapsed%60}s`,timePerQuestion:attempted.length?Math.round(elapsed/attempted.length):0,weakTopics:incorrectTopics,netMarks:Number(netMarks.toFixed(2)),maxMarks,date:new Intl.DateTimeFormat('en-IN',{day:'numeric',month:'short'}).format(new Date()),setNumber:sequence+1,questionIds:testQuestions.map((item)=>item.id),preview:true};onDone(result);};
-  useEffect(()=>{if(remaining===0)submit();},[remaining]);
-  return <div className="modal-backdrop test-backdrop"><section className="modal test-modal" role="dialog" aria-modal="true" aria-labelledby="test-title"><header className="test-topbar"><div><span className="modal-brand"><i>✳</i> GATE ECE MOCK</span><h2 id="test-title">{modal.test}</h2><small className="mock-origin">PYQ PATTERN SET {sequence+1} · FRESH VARIANTS</small></div><span className="test-live-time"><Icon name="timer" size={15}/>{timeLabel}</span><button className="icon-action" onClick={()=>setConfirmSubmit(true)} aria-label="Submit test"><Icon name="close"/></button></header><div className="test-progress-line"><i style={{width:`${(index+1)/total*100}%`}}/></div><div className="test-body"><aside className="test-question-nav"><span>QUESTION PALETTE</span><div>{Array.from({length:total},(_,num)=><button key={num} className={`${num===index?'current':''} ${answers[testQuestions[num]?.id]!==undefined?'answered':''}`} onClick={()=>setIndex(num)}>{num+1}</button>)}</div><p><i className="palette-answered"/> Answered <i className="palette-current"/> Current</p><span className="negative-note"><Icon name="bolt" size={13}/> Negative marking: −⅓</span></aside><article className="test-question"><div className="test-question-meta"><span>QUESTION {String(index+1).padStart(2,'0')} OF {total}</span><span>{current.subject.toUpperCase()} · {current.marks} MARK{current.marks===1?'':'S'}</span></div><h3>{current.question}</h3><div className="test-answer-options">{current.options.map((option,optionIndex)=><button key={optionIndex} className={answers[current.id]===optionIndex?'selected':''} onClick={()=>setAnswers((value)=>({...value,[current.id]:optionIndex}))}><span>{String.fromCharCode(65+optionIndex)}</span>{option}</button>)}</div><div className="test-bottom-controls"><button className="button button-outline" onClick={()=>setIndex((value)=>Math.max(0,value-1))} disabled={index===0}>Previous</button><button className="button button-primary" onClick={()=>{if(index+1>=total){setConfirmSubmit(true);}else setIndex((value)=>value+1);}}>{index+1>=total?'Submit mock':'Save & next'} <Icon name="arrow" size={14}/></button></div></article></div>{confirmSubmit&&<div className="confirm-overlay"><div><span className="eyebrow">READY TO FINISH?</span><h3>Submit your test?</h3><p>{Object.keys(answers).length} of {total} questions answered. Your result and time will be saved to your progress.</p><div><button className="button button-outline" onClick={()=>setConfirmSubmit(false)}>Keep going</button><button className="button button-primary" onClick={submit}>Submit test <Icon name="check" size={14}/></button></div></div></div>}</section></div>;
+  const sequence = modal.sequence ?? (saved.mockSetSequence || 0);
+  const variantStart = modal.variantStart ?? (saved.mockVariantCursor || 0);
+  const generated = generateMockQuestionSet(modal.test, { sequence, variantStart });
+  const testQuestions = modal.questions || generated.questions;
+  const total = testQuestions.length;
+  const full = generated.fullLength && !modal.questions;
+  const [index, setIndex] = useState(0);
+  const [answers, setAnswers] = useState({});
+  const [markedForReview, setMarkedForReview] = useState([]);
+  const [visited, setVisited] = useState([0]);
+  const [elapsed, setElapsed] = useState(0);
+  const [remaining, setRemaining] = useState(full ? 3 * 60 * 60 : 20 * 60);
+  const [confirmSubmit, setConfirmSubmit] = useState(false);
+  const submittedRef = useRef(false);
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      setElapsed((time) => time + 1);
+      setRemaining((time) => Math.max(0, time - 1));
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, []);
+  useEffect(() => {
+    setVisited((items) => items.includes(index) ? items : [...items, index]);
+  }, [index]);
+  const timeLabel = full
+    ? `${String(Math.floor(remaining / 3600)).padStart(2, '0')}:${String(Math.floor((remaining % 3600) / 60)).padStart(2, '0')}:${String(remaining % 60).padStart(2, '0')}`
+    : `${String(Math.floor(remaining / 60)).padStart(2, '0')}:${String(remaining % 60).padStart(2, '0')}`;
+  const current = testQuestions[index];
+  const currentResponse = answers[current.id];
+  const currentType = current.type || 'MCQ';
+  const submit = () => {
+    if (submittedRef.current) return;
+    submittedRef.current = true;
+    const review = testQuestions.map((question) => {
+      const response = answers[question.id];
+      const answered = hasResponse(question, response);
+      return {
+        question: question.question,
+        type: question.type || 'MCQ',
+        subject: question.subject,
+        topic: question.topic,
+        options: question.options || [],
+        response: answered ? response : null,
+        answer: question.answer,
+        correct: answered && isCorrectAnswer(question, response),
+        solution: question.solution,
+        marks: question.marks,
+        answered,
+      };
+    });
+    const attempted = review.filter((item) => item.answered);
+    const correct = attempted.filter((item) => item.correct).length;
+    const wrong = attempted.length - correct;
+    const weakTopics = [...new Set(attempted.filter((item) => !item.correct).map((item) => item.topic))];
+    const maxMarks = testQuestions.reduce((sum, question) => sum + question.marks, 0);
+    const netMarks = attempted.reduce((sum, item) => {
+      if (item.correct) return sum + item.marks;
+      if (item.type !== 'MCQ') return sum;
+      return sum - (item.marks === 1 ? 1 / 3 : 2 / 3);
+    }, 0);
+    onDone({
+      name: modal.test,
+      score: attempted.length ? Math.round((correct / attempted.length) * 100) : 0,
+      correct,
+      wrong,
+      attempted: attempted.length,
+      total,
+      duration: `${Math.floor(elapsed / 60)}m ${elapsed % 60}s`,
+      timePerQuestion: attempted.length ? Math.round(elapsed / attempted.length) : 0,
+      weakTopics,
+      netMarks: Number(netMarks.toFixed(2)),
+      maxMarks,
+      date: new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short' }).format(new Date()),
+      setNumber: sequence + 1,
+      questionIds: testQuestions.map((item) => item.id),
+      review,
+      preview: true,
+    });
+  };
+  useEffect(() => {
+    if (remaining === 0) submit();
+  }, [remaining]);
+  const toggleReview = () => {
+    setMarkedForReview((items) => items.includes(current.id)
+      ? items.filter((item) => item !== current.id)
+      : [...items, current.id]);
+  };
+  const answerQuestion = (optionIndex) => {
+    if (currentType !== 'MSQ') {
+      setAnswers((value) => ({ ...value, [current.id]: optionIndex }));
+      return;
+    }
+    setAnswers((value) => {
+      const selected = Array.isArray(value[current.id]) ? value[current.id] : [];
+      return {
+        ...value,
+        [current.id]: selected.includes(optionIndex)
+          ? selected.filter((item) => item !== optionIndex)
+          : [...selected, optionIndex],
+      };
+    });
+  };
+  const answeredCount = testQuestions.filter((question) => hasResponse(question, answers[question.id])).length;
+  return <div className="modal-backdrop test-backdrop"><section className="modal test-modal" role="dialog" aria-modal="true" aria-labelledby="test-title">
+    <header className="test-topbar"><div><span className="modal-brand"><i>✳</i> GATE ECE PRACTICE</span><h2 id="test-title">{modal.test}</h2><small className="mock-origin">ORIGINAL GATE-STYLE PRACTICE · SET {sequence + 1}</small></div><span className="test-live-time"><Icon name="timer" size={15}/>{timeLabel}</span><button className="icon-action" onClick={()=>setConfirmSubmit(true)} aria-label="Submit test"><Icon name="close"/></button></header>
+    <div className="test-progress-line"><i style={{width:`${(index+1)/total*100}%`}}/></div>
+    <div className="test-body"><aside className="test-question-nav"><span>QUESTION PALETTE</span><div>{testQuestions.map((question,num)=>{ const answered=hasResponse(question,answers[question.id]); return <button key={question.id} className={`${num===index?'current':''} ${answered?'answered':''} ${markedForReview.includes(question.id)?'marked':''} ${visited.includes(num)?'':'not-visited'}`} aria-label={`Question ${num+1}${answered?', answered':''}${markedForReview.includes(question.id)?', marked for review':''}`} onClick={()=>setIndex(num)}>{num+1}</button>; })}</div><p><i className="palette-answered"/> Answered</p><p><i className="palette-marked"/> Marked for review</p><p><i className="palette-not-visited"/> Not visited</p><span className="negative-note"><Icon name="bolt" size={13}/> MCQ only: −⅓ / −⅔</span></aside>
+      <article className="test-question"><div className="test-question-meta"><span>QUESTION {String(index+1).padStart(2,'0')} OF {total} · {currentType}</span><span>{current.subject.toUpperCase()} · {current.marks} MARK{current.marks===1?'':'S'}</span></div><h3>{current.question}</h3>
+        {currentType === 'NAT'
+          ? <label className="nat-answer-field">Numerical answer<input type="number" step="any" value={currentResponse ?? ''} onChange={(event)=>setAnswers((value)=>({...value,[current.id]:event.target.value}))} aria-label="Numerical answer"/></label>
+          : <><p className="answer-instruction">{currentType === 'MSQ' ? 'Select all correct options.' : 'Select one option.'}</p><div className={`test-answer-options ${currentType==='MSQ'?'multi-select':''}`}>{current.options.map((option,optionIndex)=>{ const selected=currentType==='MSQ' ? Array.isArray(currentResponse)&&currentResponse.includes(optionIndex) : currentResponse===optionIndex; return <button key={optionIndex} className={selected?'selected':''} aria-pressed={selected} onClick={()=>answerQuestion(optionIndex)}><span>{String.fromCharCode(65+optionIndex)}</span>{option}</button>; })}</div></>}
+        <div className="test-answer-actions"><button className={`text-link ${markedForReview.includes(current.id)?'is-review-marked':''}`} onClick={toggleReview}>{markedForReview.includes(current.id)?'Remove review mark':'Mark for review'}</button><button className="text-link" onClick={()=>setAnswers((value)=>{const next={...value};delete next[current.id];return next;})} disabled={!hasResponse(current,currentResponse)}>Clear response</button></div>
+        <div className="test-bottom-controls"><button className="button button-outline" onClick={()=>setIndex((value)=>Math.max(0,value-1))} disabled={index===0}>Previous</button><button className="button button-primary" onClick={()=>{if(index+1>=total){setConfirmSubmit(true);}else setIndex((value)=>value+1);}}>{index+1>=total?'Submit mock':'Save & next'} <Icon name="arrow" size={14}/></button></div>
+      </article>
+    </div>
+    {confirmSubmit&&<div className="confirm-overlay"><div><span className="eyebrow">READY TO FINISH?</span><h3>Submit your test?</h3><p>{answeredCount} of {total} questions answered. Your result and question review will be saved on this device.</p><div><button className="button button-outline" onClick={()=>setConfirmSubmit(false)}>Keep going</button><button className="button button-primary" onClick={submit}>Submit test <Icon name="check" size={14}/></button></div></div></div>}
+  </section></div>;
 }
 
 function ResultModal({result,onClose,onNextTest}) {
-  return <div className="modal-backdrop"><section className="modal result-modal" role="dialog" aria-modal="true" aria-labelledby="result-title"><div className="modal-top"><span className="modal-brand"><i>✳</i> TEST COMPLETE · {result.date.toUpperCase()}</span><button className="icon-action" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><div className="result-body"><div className="result-score-ring" style={{'--score':`${result.score}%`}}><div><strong>{result.score}<small>%</small></strong><span>ACCURACY</span></div></div><span className="eyebrow">NICE WORK · {result.name.toUpperCase()}</span><h2 id="result-title">Every attempt is progress.</h2><p className="result-description">You answered {result.attempted} of {result.total} questions in {result.duration}.</p><div className="result-metrics"><div><strong>{result.correct}</strong><span>Correct</span></div><div><strong>{result.wrong}</strong><span>Review</span></div><div><strong>{result.netMarks}/{result.maxMarks}</strong><span>Net marks</span></div><div><strong>{result.timePerQuestion}s</strong><span>Avg. / question</span></div></div><div className="result-review"><div><span className="eyebrow">YOUR REVIEW LIST</span><span className="local-only-label">PYQ PATTERN PRACTICE</span></div>{result.weakTopics?.length?result.weakTopics.map((topic)=><span className="review-topic" key={topic}><Icon name="book" size={13}/>{topic}<Icon name="arrow" size={12}/></span>):<p>You got every attempted question right. Try another subject to keep practising.</p>}</div><p className="result-footnote">Question wording and values are generated from recurring topics; use PYQ Explorer for official papers.</p></div><div className="modal-footer"><span className="local-only-label">SAVED ON THIS DEVICE</span><div className="result-actions"><button className="button button-outline" onClick={onClose}>Back to study hub</button><button className="button button-primary" onClick={()=>onNextTest(result.name)}>Generate next set <Icon name="arrow" size={14}/></button></div></div></section></div>;
+  const answerText = (item, response) => {
+    if (response === null || response === undefined) return 'Not answered';
+    if (item.type === 'NAT') return String(response);
+    if (item.type === 'MSQ') return response.map((choice) => `${String.fromCharCode(65 + choice)}. ${item.options[choice]}`).join('; ');
+    return item.options[response] ?? 'No valid response';
+  };
+  return <div className="modal-backdrop"><section className="modal result-modal" role="dialog" aria-modal="true" aria-labelledby="result-title"><div className="modal-top"><span className="modal-brand"><i>✳</i> TEST COMPLETE · {result.date.toUpperCase()}</span><button className="icon-action" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><div className="result-body"><div className="result-score-ring" style={{'--score':`${result.score}%`}}><div><strong>{result.score}<small>%</small></strong><span>ACCURACY</span></div></div><span className="eyebrow">NICE WORK · {result.name.toUpperCase()}</span><h2 id="result-title">Every attempt is progress.</h2><p className="result-description">You answered {result.attempted} of {result.total} questions in {result.duration}.</p><div className="result-metrics"><div><strong>{result.correct}</strong><span>Correct</span></div><div><strong>{result.wrong}</strong><span>Review</span></div><div><strong>{result.netMarks}/{result.maxMarks}</strong><span>Net marks</span></div><div><strong>{result.timePerQuestion}s</strong><span>Avg. / question</span></div></div><div className="result-review"><div><span className="eyebrow">YOUR REVIEW LIST</span><span className="local-only-label">ORIGINAL GATE-STYLE PRACTICE</span></div>{result.weakTopics?.length?result.weakTopics.map((topic)=><span className="review-topic" key={topic}><Icon name="book" size={13}/>{topic}<Icon name="arrow" size={12}/></span>):<p>You got every attempted question right. Try another subject to keep practising.</p>}</div>{result.review?.length>0&&<section className="question-review-list"><h3>Question-by-question review</h3>{result.review.map((item,index)=><details className={`result-question-review ${item.answered?(item.correct?'is-correct':'is-incorrect'):'is-unanswered'}`} key={`${index}-${item.topic}`}><summary><span>Q{index+1} · {item.type} · {item.topic}</span><strong>{item.answered?(item.correct?'Correct':'Incorrect'):'Unanswered'}</strong></summary><p>{item.question}</p><small>Your answer: {answerText(item,item.response)}</small><small>Correct answer: {answerText(item,item.answer)}</small><p className="review-explanation">{item.solution}</p></details>)}</section>}<p className="result-footnote">Question wording and values are generated from recurring topics; use PYQ Explorer for official papers.</p></div><div className="modal-footer"><span className="local-only-label">SAVED ON THIS DEVICE</span><div className="result-actions"><button className="button button-outline" onClick={onClose}>Back to study hub</button><button className="button button-primary" onClick={()=>onNextTest(result.name)}>Generate next set <Icon name="arrow" size={14}/></button></div></div></section></div>;
 }
 
 export default App;
