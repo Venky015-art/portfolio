@@ -3,7 +3,14 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), {
   headers: { 'content-type': 'application/json; charset=utf-8' },
 });
 
-const systemMessage = `You are the GATE ECE Hub doubt-solving assistant. Explain engineering and GATE ECE concepts clearly, step by step when useful. If you are unsure, say so. Do not invent official exam dates, syllabus requirements, or past-paper citations; direct students to official GATE sources for authoritative information.`;
+const agentInstructions = {
+  tutor: 'Act as a patient GATE ECE concept tutor. Explain ideas clearly, step by step when useful, and check understanding with a short follow-up question.',
+  quizzer: 'Act as a GATE ECE quiz coach. Ask one relevant practice question at a time, wait for the student to attempt it, then explain the answer and offer the next question.',
+  planner: 'Act as a practical study planner. Ask for missing constraints such as available study hours, exam date, and weak subjects before making a realistic revision plan. Never promise a rank or outcome.',
+  'exam-coach': 'Act as a GATE ECE exam strategy coach. Give practical advice about time management, question selection, and accuracy. Do not invent official exam rules or dates.',
+};
+
+const safetyInstructions = 'If you are unsure, say so. Do not invent official exam dates, syllabus requirements, or past-paper citations; direct students to official GATE sources for authoritative information.';
 
 export default async (request) => {
   if (request.method !== 'POST') {
@@ -20,6 +27,10 @@ export default async (request) => {
     body = await request.json();
   } catch {
     return json({ error: 'The request body must be valid JSON.' }, 400);
+  }
+
+  if (!body || typeof body !== 'object' || Array.isArray(body) || !agentInstructions[body.agent]) {
+    return json({ error: 'Choose a supported study assistant.' }, 400);
   }
 
   if (!Array.isArray(body.messages) || body.messages.length === 0 || body.messages.length > 10) {
@@ -46,7 +57,7 @@ export default async (request) => {
       },
       body: JSON.stringify({
         model: process.env.FREEMODEL_MODEL || 'gpt-6-luna',
-        messages: [{ role: 'system', content: systemMessage }, ...messages],
+        messages: [{ role: 'system', content: `${agentInstructions[body.agent]} ${safetyInstructions}` }, ...messages],
         temperature: 0.3,
         max_tokens: 700,
       }),

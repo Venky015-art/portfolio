@@ -8,6 +8,13 @@ const NAV_GROUPS = [
   { label: 'Practice', items: [{ id: 'pyq', label: 'PYQ explorer', icon: 'search' }, { id: 'tests', label: 'Mock tests', icon: 'timer' }, { id: 'planner', label: 'Study planner', icon: 'calendar' }, { id: 'progress', label: 'My progress', icon: 'chart' }] },
 ];
 
+const STUDY_AGENTS = [
+  { id: 'tutor', label: 'Concept tutor', description: 'Clear, step-by-step explanations.' },
+  { id: 'quizzer', label: 'Quiz me', description: 'One practice question at a time.' },
+  { id: 'planner', label: 'Study planner', description: 'Build a practical revision plan.' },
+  { id: 'exam-coach', label: 'Exam coach', description: 'Strategies for time and accuracy.' },
+];
+
 const INITIAL_STATE = {
   studiedMinutes: 0,
   studySessions: [],
@@ -282,11 +289,14 @@ function ExamCountdown() {
 
 function DoubtAssistant() {
   const [open, setOpen] = useState(false);
-  const [messages, setMessages] = useState([]);
+  const [agent, setAgent] = useState('tutor');
+  const [conversations, setConversations] = useState({});
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const latestMessageRef = useRef(null);
+  const messages = conversations[agent] || [];
+  const activeAgent = STUDY_AGENTS.find((item) => item.id === agent) || STUDY_AGENTS[0];
 
   useEffect(() => {
     latestMessageRef.current?.scrollIntoView({ block: 'nearest' });
@@ -307,7 +317,7 @@ function DoubtAssistant() {
     if (!question || sending) return;
 
     const conversation = [...messages.slice(-8), { role: 'user', content: question }];
-    setMessages(conversation);
+    setConversations((current) => ({ ...current, [agent]: conversation }));
     setDraft('');
     setError('');
     setSending(true);
@@ -316,11 +326,11 @@ function DoubtAssistant() {
       const response = await fetch('/.netlify/functions/doubt-agent', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ messages: conversation }),
+        body: JSON.stringify({ agent, messages: conversation }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'The assistant could not answer. Please try again.');
-      setMessages((current) => [...current, { role: 'assistant', content: result.answer }]);
+      setConversations((current) => ({ ...current, [agent]: [...(current[agent] || []), { role: 'assistant', content: result.answer }] }));
     } catch (requestError) {
       setError(requestError.message || 'Could not connect to the assistant. Please try again.');
     } finally {
@@ -331,11 +341,16 @@ function DoubtAssistant() {
   return <>
     {open && <section className="doubt-chat" role="dialog" aria-modal="false" aria-labelledby="doubt-chat-title">
       <header className="doubt-chat-header">
-        <div><span className="doubt-chat-mark"><Icon name="bolt" size={14}/></span><div><h2 id="doubt-chat-title">Ask a study doubt</h2><p>GATE ECE AI assistant</p></div></div>
+        <div><span className="doubt-chat-mark"><Icon name="bolt" size={14}/></span><div><h2 id="doubt-chat-title">{activeAgent.label}</h2><p>GATE ECE AI study assistant</p></div></div>
         <button className="icon-action" onClick={() => setOpen(false)} aria-label="Close doubt assistant"><Icon name="close" size={16}/></button>
       </header>
+      <div className="doubt-agent-picker" role="group" aria-label="Choose an AI study agent">
+        {STUDY_AGENTS.map((item) => <button key={item.id} type="button" className={`doubt-agent-option ${agent === item.id ? 'selected' : ''}`} onClick={() => { setAgent(item.id); setError(''); }} disabled={sending} aria-pressed={agent === item.id}>
+          <strong>{item.label}</strong><span>{item.description}</span>
+        </button>)}
+      </div>
       <div className="doubt-chat-log" role="log" aria-live="polite" aria-relevant="additions text">
-        {!messages.length && <div className="doubt-welcome"><strong>What are you working through?</strong><p>Ask about a concept, formula, or practice problem. Include your working if you want help finding a mistake.</p></div>}
+        {!messages.length && <div className="doubt-welcome"><strong>{activeAgent.label} is ready.</strong><p>{activeAgent.description} Ask about a concept, formula, or practice problem.</p></div>}
         {messages.map((message, index) => <p className={`doubt-message ${message.role}`} key={`${index}-${message.role}`}>{message.content}</p>)}
         {sending && <p className="doubt-thinking">Thinking through it…</p>}
         {error && <p className="doubt-error" role="alert">{error}</p>}
