@@ -2,6 +2,15 @@
 
 A responsive, installable study companion for GATE ECE 2027 preparation. The Vite/React app includes a study dashboard, syllabus tracker, revision-note previews, curated video links, PYQ filters, mock-test flow, and a personal planner.
 
+## Architecture and current scope
+
+- This is a client-side React 19/Vite app with no application database or authentication provider. The optional AI tutor runs through a Netlify serverless function and is disabled until configured.
+- Guest progress and preferences are stored in this browser using `localStorage`; they are not synced between devices or protected as account data.
+- Syllabus completion is derived from topic check-offs or an explicitly completed subject. Dashboard counts use saved study sessions, daily-question answers, and completed practice-test attempts rather than seeded percentages.
+- The subject roadmap splits the official “Networks, Signals and Systems” syllabus section into two study views. Engineering Mathematics and General Aptitude headings follow the official EC and GA syllabus PDFs linked below; numerical methods is not labelled as an official EC topic.
+- The local question and generated mock sets are practice previews, not verified official GATE PYQs. Use the linked official archives for question papers and answer keys.
+- Formula entries are compiled from the app's existing study-note reference material. The formula book is not a complete official formula database.
+
 ## Run locally
 
 ```powershell
@@ -10,13 +19,25 @@ npm run dev
 ```
 
 Create a production bundle with `npm run build`; preview it with `npm run preview`.
+`npm run dev` serves the frontend only. To run the serverless tutor route locally, use Netlify CLI (`netlify dev`) after installing/configuring that CLI.
 
 ## App behavior
 
-- Study progress, completed subjects, bookmarks, offline-note selections, mock results, planner goals, and theme are saved in this browser using `localStorage`. Progress resumes when you return on the same browser and device.
+- Study progress, completed subjects and topics, daily-plan check-offs, daily-question answers, bookmarks, offline-note selections, mock results, planner goals, and theme are saved in this browser using `localStorage`. Progress resumes when you return on the same browser and device.
 - The service worker caches the app shell and same-origin assets for offline access after the first visit. Note content is bundled with the app.
-- The PYQ and mock question bank is a small, clearly labelled local preview set. It is not a complete or verified archive of GATE questions; official question-paper and answer-key archives are linked from the app.
+- The PYQ and mock question bank is a small, clearly labelled local preview set. The practice flow supports MCQ, MSQ, and NAT responses, question navigation/review, and saved question-by-question results; MCQ negative marking is applied without penalising MSQ/NAT. It is not a complete or verified archive of GATE questions; official question-paper and answer-key archives are linked from the app.
+- Incorrect attempted mock questions are copied into the local mistake notebook; each record includes the original response and explanation, editable personal notes, resolution state, and reattempt. Due topic, formula, and mistake revisions use a 1/3/7/14/30-day schedule.
+- The AI tutor posts only to the same-origin Netlify function. Set `OPENAI_API_KEY` as a Netlify server-side environment variable to enable provider calls; `OPENAI_MODEL` is optional and defaults to `gpt-4o-mini`. The key is never part of the frontend bundle. Without the key, the endpoint responds with a setup message.
+- For a custom Netlify domain not represented by the site's `URL`, set `TUTOR_ALLOWED_ORIGINS` to a comma-separated list of exact HTTPS origins.
+- The tutor endpoint has input limits and origin checks, but this app has no authenticated users or durable per-user rate limiting. Do not configure a production provider key until deployment-level authentication and usage quotas/rate limits are in place.
+- Profile, subject priorities, theme, reminders, formulas, tutor history, mistakes, revision queue, and test review are browser-local. There is no sign-in, cloud backup, or multi-device sync.
 - The syllabus page links directly to the official GATE 2027 EC PDF and official syllabus index. Check the PDF for the authoritative topic scope.
+
+## Netlify
+
+`netlify.toml` builds with `npm run build`, publishes `dist`, and routes `/api/tutor` to the serverless function in `netlify/functions`. Pushing to the connected Git repository's `main` branch triggers a deploy only if a Netlify site is linked to that repository. This repository does not contain a Netlify site ID or deployment credentials.
+
+Run `npm test` for Netlify tutor endpoint tests and `npm run build` for the production bundle.
 
 ## Official references
 

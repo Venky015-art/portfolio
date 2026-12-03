@@ -3,6 +3,7 @@ dist/
 .vite/
 .env
 .env.local
+.env.*
 .env.*.local
 
 # Local Netlify folder
