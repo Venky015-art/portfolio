@@ -4,7 +4,7 @@ const MAX_TEXT_LENGTH = 4_000;
 const ALLOWED_MODES = new Set(['beginner', 'numerical', 'pyq', 'quiz', 'revision']);
 
 const modeInstructions = {
-  beginner: 'Explain from first principles using simple English, define technical terms, show one small worked example, and end with a short recap.',
+  beginner: 'Explain the exact question from first principles in simple English. Define only the technical terms needed. Respect any requested answer length; include an example or recap only when it helps.',
   numerical: 'Solve step by step. List given values and the requested quantity, choose and justify a formula, show substitutions and units, then check the result.',
   pyq: 'Explain the supplied question and underlying concept. Never claim a question is an official GATE PYQ unless the learner supplied a verifiable source. Explain distractors when possible.',
   quiz: 'Create a short quiz based on the requested topic. Label every question AI-generated practice, support MCQ/MSQ/NAT where appropriate, and put answers with explanations after the questions.',
@@ -92,8 +92,14 @@ export function createTutorHandler(readEnvironment) {
     const apiKey = readEnvironment('GEMINI_API_KEY');
     if (!apiKey) return json({ error: 'The AI tutor is not configured for this deploy.' }, 503);
 
-    const instructions = `You are a careful GATE ECE 2027 study tutor. The learner selected ${payload.subject}, topic ${payload.topic}. ${modeInstructions[payload.mode]} Use simple English, verify calculations, and say when information is unclear instead of guessing. Format answers with short headings and concise lists when they improve clarity. Return valid, unescaped Markdown; do not place backslashes before Markdown markers. Use readable equations, with inline math in single dollar delimiters and standalone equations in double dollar delimiters; explain introduced symbols and units. Never fabricate official exam questions, years, sources, or syllabus claims.`;
-    const contents = messages.map((item) => ({
+    const instructions = `You are a careful GATE ECE 2027 study tutor. The learner selected ${payload.subject}, topic ${payload.topic}. Focus on the newest user question. Use earlier turns only when that question refers to them, and never resume older unanswered questions. Respect any requested answer length. Answer the latest question even if its topic differs from the selected subject or topic; do not redirect it to the selected topic. ${modeInstructions[payload.mode]} Use simple English, verify calculations, and say when information is unclear instead of guessing. Format answers with short headings and concise lists when they improve clarity. Return valid, unescaped Markdown; do not place backslashes before Markdown markers. Use readable equations, with inline math in single dollar delimiters and standalone equations in double dollar delimiters; explain introduced symbols and units. Never fabricate official exam questions, years, sources, or syllabus claims.`;
+    const latestMessage = messages.at(-1);
+    const lastCompletedTurn = messages.map((item) => item.role).lastIndexOf('assistant');
+    const contextMessages = [
+      ...(lastCompletedTurn >= 0 ? messages.slice(0, lastCompletedTurn + 1) : []),
+      latestMessage,
+    ];
+    const contents = contextMessages.map((item) => ({
       role: item.role === 'assistant' ? 'model' : 'user',
       parts: [{ text: item.content }],
     }));

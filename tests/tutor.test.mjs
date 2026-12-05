@@ -84,8 +84,53 @@ test('sends text and images to Gemini server-side and returns only the answer', 
   assert.equal(body.contents.at(-1).parts[0].text, 'Explain sampling.');
   assert.deepEqual(body.contents.at(-1).parts[1].inline_data, { mime_type: 'image/png', data: 'YQ==' });
   assert.match(body.systemInstruction.parts[0].text, /GATE ECE 2027/);
+  assert.match(body.systemInstruction.parts[0].text, /Focus on the newest user question/);
+  assert.match(body.systemInstruction.parts[0].text, /Respect any requested answer length/);
   assert.deepEqual(body.generationConfig.thinkingConfig, { thinkingLevel: 'minimal' });
   assert.equal('temperature' in body.generationConfig, false);
+});
+
+test('drops unanswered failed questions and keeps the newest question', async () => {
+  setEnvironment({ GEMINI_API_KEY: 'test-secret' });
+  let outbound;
+  globalThis.fetch = async (url, options) => {
+    outbound = { url, options };
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'The diode equation describes current through a diode.' }] } }] }), { status: 200 });
+  };
+
+  const messages = [
+    { role: 'user', content: 'Why does BJT current increase?' },
+    { role: 'user', content: 'Explain linear algebra.' },
+    { role: 'user', content: 'Explain the ideal diode equation in one short paragraph.' },
+  ];
+  const response = await tutor(request(payload({ messages })));
+  assert.equal(response.status, 200);
+  const body = JSON.parse(outbound.options.body);
+  assert.deepEqual(body.contents, [{ role: 'user', parts: [{ text: 'Explain the ideal diode equation in one short paragraph.' }] }]);
+});
+
+test('preserves completed tutor exchanges while omitting older unanswered questions', async () => {
+  setEnvironment({ GEMINI_API_KEY: 'test-secret' });
+  let outbound;
+  globalThis.fetch = async (url, options) => {
+    outbound = { url, options };
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'A concise answer.' }] } }] }), { status: 200 });
+  };
+
+  const messages = [
+    { role: 'user', content: 'What is aliasing?' },
+    { role: 'assistant', content: 'Aliasing occurs when sampling is too slow.' },
+    { role: 'user', content: 'An older request that failed.' },
+    { role: 'user', content: 'How can I prevent it?' },
+  ];
+  const response = await tutor(request(payload({ messages })));
+  assert.equal(response.status, 200);
+  const body = JSON.parse(outbound.options.body);
+  assert.deepEqual(body.contents, [
+    { role: 'user', parts: [{ text: 'What is aliasing?' }] },
+    { role: 'model', parts: [{ text: 'Aliasing occurs when sampling is too slow.' }] },
+    { role: 'user', parts: [{ text: 'How can I prevent it?' }] },
+  ]);
 });
 
 test('retries one transient Gemini connection failure without exposing the key', async () => {
