@@ -86,6 +86,8 @@ test('sends text and images to Gemini server-side and returns only the answer', 
   assert.match(body.systemInstruction.parts[0].text, /GATE ECE 2027/);
   assert.match(body.systemInstruction.parts[0].text, /Focus on the newest user question/);
   assert.match(body.systemInstruction.parts[0].text, /Respect any requested answer length/);
+  assert.match(body.systemInstruction.parts[0].text, /at most 3 short sentences and about 55 words/);
+  assert.match(body.systemInstruction.parts[0].text, /group fractions and exponents explicitly/);
   assert.deepEqual(body.generationConfig.thinkingConfig, { thinkingLevel: 'minimal' });
   assert.equal('temperature' in body.generationConfig, false);
 });
