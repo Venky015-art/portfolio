@@ -108,7 +108,7 @@ export function TutorView({ saved, onSaveMessages }) {
   const uploadImage=(event)=>{
     const file=event.target.files?.[0];
     if(!file)return;
-    if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>5*1024*1024){setError('Choose a PNG, JPEG, or WebP image smaller than 5 MB.');event.target.value='';return;}
+    if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>2.2*1024*1024){setError('Choose a PNG, JPEG, or WebP image smaller than 2.2 MB.');event.target.value='';return;}
     const reader=new FileReader();
     reader.onload=()=>setImage({name:file.name,data:reader.result});
     reader.onerror=()=>setError('The selected image could not be read.');

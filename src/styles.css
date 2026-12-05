@@ -656,6 +656,18 @@ html { -webkit-text-size-adjust: 100%; }
 .subject-row-info small { font-size: 8px; }
 .subject-detail-banner p { font-size: 10px; }
 .topic-row, .filter-chip { font-size: 9px; }
+
+.chapter-outline { display: grid; gap: 11px; padding: 0 18px 16px; }
+.chapter-card { overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.chapter-heading { display: flex; align-items: baseline; gap: 9px; padding: 11px 12px 8px; }
+.chapter-heading > span { color: var(--muted-2); font: 600 8px 'DM Mono', monospace; letter-spacing: .08em; }
+.chapter-heading > strong { color: var(--ink-strong); font: 700 11px Manrope, sans-serif; }
+.chapter-card .topic-grid { padding: 0 10px 8px; }
+
+@media (max-width: 700px) {
+  .chapter-outline { padding: 0 13px 13px; }
+  .chapter-heading { padding: 10px 10px 7px; }
+}
 .notes-subject-head p, .note-card > p, .offline-note-banner p { font-size: 9px; }
 .note-card-actions .button, .offline-save { font-size: 9px; }
 .channel-row strong { font-size: 9px; }
