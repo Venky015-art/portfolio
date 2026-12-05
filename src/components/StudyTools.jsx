@@ -1,4 +1,4 @@
-import { Children, Fragment, useMemo, useState } from 'react';
+import { Children, Fragment, useEffect, useMemo, useState } from 'react';
 import { formulaEntries } from '../data/formulas.js';
 import { subjects } from '../data/study.js';
 import { formatTutorMath, parseTutorMarkdown, tokenizeTutorInline } from '../lib/tutorMarkdown.js';
@@ -110,12 +110,15 @@ export function RevisionPlanner({ saved, onReview, onAddTopic, onScheduleMistake
   </>;
 }
 
-export function SettingsView({ saved, dark, onSave, onTheme }) {
+export function SettingsView({ saved, dark, accountEmail, cloudConfigured, onSave, onTheme }) {
   const [profile, setProfile] = useState({ studentName:'', preferredHours:saved.dailyGoal||4, priorities:[], reminders:false, ...(saved.profile||{}) });
+  useEffect(() => {
+    setProfile({ studentName:'', preferredHours:saved.dailyGoal||4, priorities:[], reminders:false, ...(saved.profile||{}) });
+  }, [saved.profile, saved.dailyGoal]);
   const togglePriority=(id)=>setProfile((value)=>({...value,priorities:value.priorities.includes(id)?value.priorities.filter((item)=>item!==id):[...value.priorities,id]}));
   const submit=(event)=>{event.preventDefault();onSave({...profile,preferredHours:Number(profile.preferredHours)});};
   return <>
-    <PageHeading eyebrow="YOUR STUDY PREFERENCES" title="Settings" copy="Personalize this browser’s study experience. This profile stays local and is not an authenticated account." />
+    <PageHeading eyebrow="YOUR STUDY PREFERENCES" title="Settings" copy={accountEmail ? 'Your study preferences sync with your account and are ready when you sign in on another device.' : cloudConfigured ? 'Personalize your study plan here. Sign in to sync these preferences across devices.' : 'Personalize your study plan. Your preferences are saved on this device until cloud sync is configured.'} />
     <form className="content-card settings-form" onSubmit={submit}><label>Student name<input value={profile.studentName} onChange={(event)=>setProfile((value)=>({...value,studentName:event.target.value}))} maxLength="60" placeholder="How should we address you?" /></label><label>Target exam<select value={profile.targetYear||'2027'} onChange={(event)=>setProfile((value)=>({...value,targetYear:event.target.value}))}><option value="2027">GATE 2027 · ECE</option></select></label><label>Preferred study hours per day<input type="number" min="1" max="12" value={profile.preferredHours} onChange={(event)=>setProfile((value)=>({...value,preferredHours:event.target.value}))} /></label><fieldset><legend>Subject priorities</legend><div className="priority-grid">{subjects.map((subject)=><label key={subject.id}><input type="checkbox" checked={profile.priorities.includes(subject.id)} onChange={()=>togglePriority(subject.id)} />{subject.name}</label>)}</div></fieldset><label className="tool-checkbox"><input type="checkbox" checked={profile.reminders} onChange={(event)=>setProfile((value)=>({...value,reminders:event.target.checked}))} /> Show a dashboard reminder when revisions are due</label><div className="settings-theme"><span><strong>Appearance</strong><small>{dark?'Dark theme':'Light theme'}</small></span><button className="button button-outline" type="button" onClick={onTheme}>Switch to {dark?'light':'dark'} mode</button></div><button className="button button-primary" type="submit">Save preferences</button></form>
   </>;
 }
@@ -135,7 +138,7 @@ const tutorStarters={
   revision:'Create concise revision notes and a short self-check quiz.',
 };
 
-export function TutorView({ saved, onSaveMessages }) {
+export function TutorView({ saved, onSaveMessages, accountEmail, cloudConfigured }) {
   const [messages,setMessages]=useState(saved.tutorMessages||[]);
   const [mode,setMode]=useState('beginner');
   const [subjectId,setSubjectId]=useState(subjects[0].id);
@@ -144,6 +147,7 @@ export function TutorView({ saved, onSaveMessages }) {
   const [image,setImage]=useState(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
+  useEffect(() => setMessages(saved.tutorMessages || []), [saved.tutorMessages]);
   const currentSubject=subjects.find((item)=>item.id===subjectId)||subjects[0];
   const changeSubject=(id)=>{const next=subjects.find((item)=>item.id===id)||subjects[0];setSubjectId(id);setTopic(next.topics[0]);};
   const storeMessages=(next)=>{const bounded=next.slice(-100);setMessages(bounded);onSaveMessages(bounded);};
@@ -177,7 +181,7 @@ export function TutorView({ saved, onSaveMessages }) {
     if(lastUser)ask(null,lastUser.content);
   };
   return <>
-    <PageHeading eyebrow="CONTEXT-AWARE STUDY HELP" title="AI study tutor" copy="Ask for explanations, problem-solving, PYQ walkthroughs, quizzes, or revision notes. Conversation history is saved locally in this browser." action={<button className="text-link" onClick={()=>storeMessages([])}>Clear history</button>} />
+    <PageHeading eyebrow="CONTEXT-AWARE STUDY HELP" title="AI study tutor" copy={`Ask for explanations, problem-solving, PYQ walkthroughs, quizzes, or revision notes. ${accountEmail ? 'Your conversation history syncs with this account.' : cloudConfigured ? 'Conversation history stays on this device until you sign in.' : 'Conversation history stays on this device until cloud sync is configured.'}`} action={<button className="text-link" onClick={()=>storeMessages([])}>Clear history</button>} />
     <div className="tutor-layout"><section className="content-card tutor-conversation"><div className="tutor-message-list">{messages.length===0?<EmptyState title="Start with a topic or question." copy="Answers use an external AI service when a server-side Gemini key is configured." />:messages.map((message)=><article className={`tutor-message ${message.role}`} key={message.id}><Eyebrow>{message.role==='assistant'?'AI TUTOR':`YOU · ${message.mode?.toUpperCase()||'QUESTION'}`}</Eyebrow>{message.role==='assistant'?<TutorAnswer content={message.content}/>:<p className="tutor-message-copy">{message.content}</p>}{message.role==='assistant'&&<button className="text-link" onClick={()=>navigator.clipboard?.writeText(message.content).catch(()=>setError('Clipboard access is unavailable.'))}>Copy response</button>}</article>)}</div><form className="tutor-prompt" onSubmit={ask}><textarea value={prompt} onChange={(event)=>setPrompt(event.target.value)} rows="3" maxLength="4000" placeholder={tutorStarters[mode]} aria-label="Ask the AI tutor" /><div className="tutor-prompt-actions"><label className="button button-outline">Attach image<input type="file" accept="image/png,image/jpeg,image/webp" onChange={uploadImage} /></label>{image&&<span>{image.name}<button type="button" className="text-link" onClick={()=>setImage(null)}>Remove</button></span>}<button className="button button-primary" disabled={busy}>{busy?'Thinking…':'Ask tutor'}</button></div>{error&&<p className="tutor-error" role="alert">{error}</p>}</form></section><aside className="content-card tutor-context"><Eyebrow>TUTOR MODE</Eyebrow><label>Mode<select value={mode} onChange={(event)=>setMode(event.target.value)}>{tutorModes.map((item)=><option value={item.id} key={item.id}>{item.label}</option>)}</select></label><label>Subject<select value={subjectId} onChange={(event)=>changeSubject(event.target.value)}>{subjects.map((item)=><option value={item.id} key={item.id}>{item.name}</option>)}</select></label><label>Topic<select value={topic} onChange={(event)=>setTopic(event.target.value)}>{currentSubject.topics.map((item)=><option key={item}>{item}</option>)}</select></label><button className="button button-outline" disabled={busy||!messages.some((item)=>item.role==='user')} onClick={regenerate}>Regenerate last answer</button><p>AI responses may be incorrect. Verify calculations and consult official sources for exam facts. Never use the tutor as an official PYQ archive.</p><small>AI requests run securely on the server; credentials stay private.</small></aside></div>
   </>;
 }

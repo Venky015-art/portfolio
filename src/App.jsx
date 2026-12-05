@@ -1,9 +1,11 @@
-import { Children, useEffect, useRef, useState } from 'react';
+import { Children, useCallback, useEffect, useRef, useState } from 'react';
 import { subjects, resources, questions, officialLinks, noteKinds, pyqYears, pyqPaperSets, pyqPdfUrl } from './data/study';
 import { noteMaterials } from './data/notes';
 import { generateMockQuestionSet } from './data/mockTests';
 import { FormulaBook, MistakeNotebook, RevisionPlanner, SettingsView, TutorView } from './components/StudyTools';
 import { chapters } from './data/curriculum';
+import { getSupabaseClient, supabaseConfigured } from './lib/supabase';
+import { resolveInitialProgress } from './lib/progressSync';
 
 const NAV_GROUPS = [
   { label: 'Workspace', items: [{ id: 'home', label: 'Overview', icon: 'grid' }, { id: 'syllabus', label: 'Syllabus', icon: 'book' }, { id: 'notes', label: 'Free notes', icon: 'file' }, { id: 'resources', label: 'Video library', icon: 'play' }] },
@@ -89,14 +91,23 @@ function getNextTopic(subject, saved) {
   ) || subject.topics[0];
 }
 
-function readSavedState(storageKey = GUEST_STORAGE_KEY) {
+function getProgressStorageKey(userId) {
+  return userId ? `${GUEST_STORAGE_KEY}:user:${userId}` : GUEST_STORAGE_KEY;
+}
+
+function readSavedBundle(storageKey = GUEST_STORAGE_KEY) {
   try {
     const stored = localStorage.getItem(storageKey)
       ?? (storageKey === GUEST_STORAGE_KEY ? localStorage.getItem('ece-hub-state') : null)
-      ?? '{}';
-    return normalizeSavedState(JSON.parse(stored));
+      ?? null;
+    if (!stored) return { state: normalizeSavedState({}), updatedAt: null };
+    const parsed = JSON.parse(stored);
+    if (parsed?.__eceHubBundle === 1 && parsed.state && typeof parsed.state === 'object') {
+      return { state: normalizeSavedState(parsed.state), updatedAt: parsed.updatedAt || null };
+    }
+    return { state: normalizeSavedState(parsed), updatedAt: null };
   } catch {
-    return { ...INITIAL_STATE };
+    return { state: normalizeSavedState({}), updatedAt: null };
   }
 }
 
@@ -131,14 +142,50 @@ function Icon({ name, size = 18 }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name] || paths.grid}</svg>;
 }
 
-function usePersistentState() {
-  const [state, setState] = useState(() => readSavedState(GUEST_STORAGE_KEY));
-  useEffect(() => { try { localStorage.setItem(GUEST_STORAGE_KEY, JSON.stringify(state)); } catch { /* Storage can be unavailable in private browsing. */ } }, [state]);
-  return [state, setState];
+function usePersistentState(userId) {
+  const storageKey = getProgressStorageKey(userId);
+  const [bundle, setBundle] = useState(() => readSavedBundle(storageKey));
+  const [hydratedStorageKey, setHydratedStorageKey] = useState(storageKey);
+  const [revision, setRevision] = useState(0);
+
+  useEffect(() => {
+    setHydratedStorageKey(null);
+    setBundle(readSavedBundle(storageKey));
+    setRevision(0);
+    setHydratedStorageKey(storageKey);
+  }, [storageKey]);
+
+  useEffect(() => {
+    if (hydratedStorageKey !== storageKey) return;
+    try {
+      localStorage.setItem(storageKey, JSON.stringify({
+        __eceHubBundle: 1,
+        state: bundle.state,
+        updatedAt: bundle.updatedAt,
+      }));
+    } catch { /* Keep progress available in this tab if storage is unavailable. */ }
+  }, [bundle, hydratedStorageKey, storageKey]);
+
+  const updateState = useCallback((updater) => {
+    setBundle((current) => ({
+      state: normalizeSavedState(typeof updater === 'function' ? updater(current.state) : updater),
+      updatedAt: new Date().toISOString(),
+    }));
+    setRevision((current) => current + 1);
+  }, []);
+  const replaceState = useCallback((state, updatedAt = null) => {
+    setBundle({ state: normalizeSavedState(state), updatedAt });
+  }, []);
+
+  return [bundle.state, updateState, replaceState, bundle.updatedAt, hydratedStorageKey === storageKey, revision];
 }
 
 function App() {
-  const [saved, setSaved] = usePersistentState();
+  const [session, setSession] = useState(null);
+  const [authReady, setAuthReady] = useState(!supabaseConfigured);
+  const [supabaseClient, setSupabaseClient] = useState(null);
+  const userId = session?.user?.id || null;
+  const [saved, setSaved, replaceSaved, savedUpdatedAt, storageReady, revision] = usePersistentState(userId);
   const [view, setView] = useState('home');
   const [selectedSubject, setSelectedSubject] = useState('maths');
   const [dark, setDark] = useState(readSavedTheme);
@@ -147,7 +194,162 @@ function App() {
   const [modal, setModal] = useState(null);
   const [notice, setNotice] = useState('');
   const [installPrompt, setInstallPrompt] = useState(null);
+  const [cloudUserId, setCloudUserId] = useState(null);
+  const [syncStatus, setSyncStatus] = useState(supabaseConfigured ? 'guest' : 'unconfigured');
+  const [syncError, setSyncError] = useState('');
+  const [lastSyncedRevision, setLastSyncedRevision] = useState(0);
+  const [syncRetry, setSyncRetry] = useState(0);
   const searchRef = useRef(null);
+  const revisionRef = useRef(revision);
+  revisionRef.current = revision;
+
+  useEffect(() => {
+    if (!supabaseConfigured) {
+      setAuthReady(true);
+      return undefined;
+    }
+    let active = true;
+    let subscription;
+    const initializeAuth = async () => {
+      try {
+        const client = await getSupabaseClient();
+        if (!active || !client) return;
+        setSupabaseClient(client);
+        const { data: { subscription: authSubscription } } = client.auth.onAuthStateChange((_event, nextSession) => {
+          if (!active) return;
+          setSession(nextSession);
+          setAuthReady(true);
+        });
+        subscription = authSubscription;
+        const { data, error } = await client.auth.getSession();
+        if (!active) return;
+        if (error) setSyncError(error.message);
+        setSession(data.session);
+        setAuthReady(true);
+      } catch (error) {
+        if (!active) return;
+        setSyncError(error.message || 'Could not restore your account session.');
+        setAuthReady(true);
+      }
+    };
+    initializeAuth();
+    return () => {
+      active = false;
+      subscription?.unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!authReady) return undefined;
+    if (!supabaseClient || !userId) {
+      setCloudUserId(null);
+      setLastSyncedRevision(revision);
+      setSyncStatus(supabaseConfigured ? 'guest' : 'unconfigured');
+      setSyncError('');
+      return undefined;
+    }
+    if (!storageReady) return undefined;
+
+    let active = true;
+    const cached = readSavedBundle(getProgressStorageKey(userId));
+    setCloudUserId(null);
+    setSyncStatus('loading');
+    setSyncError('');
+
+    const restoreProgress = async () => {
+      try {
+        const { data, error } = await supabaseClient
+          .from('study_progress')
+          .select('progress, updated_at')
+          .eq('user_id', userId)
+          .maybeSingle();
+        if (error) throw error;
+        if (!active) return;
+        if (revisionRef.current !== revision) {
+          setCloudUserId(userId);
+          setLastSyncedRevision(revision);
+          setSyncStatus('saving');
+          return;
+        }
+
+        const initial = resolveInitialProgress(data, cached, readSavedBundle(GUEST_STORAGE_KEY));
+        if (initial.shouldUpload) {
+          const { error: saveError } = await supabaseClient.from('study_progress').upsert({
+            user_id: userId,
+            progress: initial.state,
+            updated_at: initial.updatedAt,
+          }, { onConflict: 'user_id' });
+          if (saveError) throw saveError;
+          if (!active) return;
+          if (revisionRef.current !== revision) {
+            setCloudUserId(userId);
+            setLastSyncedRevision(revision);
+            setSyncStatus('saving');
+            return;
+          }
+        }
+
+        if (!active) return;
+        if (revisionRef.current !== revision) {
+          setCloudUserId(userId);
+          setLastSyncedRevision(revision);
+          setSyncStatus('saving');
+          return;
+        }
+        replaceSaved(initial.state, initial.updatedAt);
+        setCloudUserId(userId);
+        setLastSyncedRevision(revision);
+        setSyncStatus('saved');
+        setSyncError('');
+      } catch (error) {
+        if (!active) return;
+        setCloudUserId(userId);
+        setLastSyncedRevision(revision);
+        setSyncStatus(navigator.onLine ? 'error' : 'offline');
+        setSyncError(error.message || 'Could not load cloud progress.');
+      }
+    };
+
+    restoreProgress();
+    return () => { active = false; };
+  }, [authReady, supabaseClient, userId, storageReady, syncRetry]);
+
+  useEffect(() => {
+    if (!supabaseClient || !userId || cloudUserId !== userId || !storageReady || revision <= lastSyncedRevision) return undefined;
+    const currentRevision = revision;
+    const currentProgress = saved;
+    const updatedAt = savedUpdatedAt || new Date().toISOString();
+    let active = true;
+    const timeout = window.setTimeout(async () => {
+      setSyncStatus('saving');
+      try {
+        const { error } = await supabaseClient.from('study_progress').upsert({
+          user_id: userId,
+          progress: currentProgress,
+          updated_at: updatedAt,
+        }, { onConflict: 'user_id' });
+        if (error) throw error;
+        if (!active) return;
+        setLastSyncedRevision(currentRevision);
+        setSyncStatus('saved');
+        setSyncError('');
+      } catch (error) {
+        if (!active) return;
+        setSyncStatus(navigator.onLine ? 'error' : 'offline');
+        setSyncError(error.message || 'Could not save cloud progress.');
+      }
+    }, 700);
+    return () => {
+      active = false;
+      window.clearTimeout(timeout);
+    };
+  }, [saved, savedUpdatedAt, supabaseClient, userId, cloudUserId, storageReady, revision, lastSyncedRevision]);
+
+  useEffect(() => {
+    const retrySync = () => setSyncRetry((current) => current + 1);
+    window.addEventListener('online', retrySync);
+    return () => window.removeEventListener('online', retrySync);
+  }, []);
 
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
@@ -284,10 +486,55 @@ function App() {
   };
   const toggleOffline = (id) => setSaved((current) => ({ ...current, offlineNotes: current.offlineNotes.includes(id) ? current.offlineNotes.filter((x) => x !== id) : [...current.offlineNotes, id] }));
   const submitSearch = (event) => { event.preventDefault(); setView('pyq'); setSidebarOpen(false); };
+  const accountName = saved.profile?.studentName?.trim() || session?.user?.email?.split('@')[0];
+  const syncLabel = syncStatus === 'saved' ? 'Synced to your account' : syncStatus === 'saving' || syncStatus === 'loading' ? 'Syncing account progress' : 'Saved on this device';
+  const signIn = async (email, password) => {
+    if (!supabaseClient) throw new Error('Cloud sync has not been configured yet.');
+    const { error } = await supabaseClient.auth.signInWithPassword({ email, password });
+    if (error) throw error;
+  };
+  const signUp = async (email, password) => {
+    if (!supabaseClient) throw new Error('Cloud sync has not been configured yet.');
+    const { data, error } = await supabaseClient.auth.signUp({
+      email,
+      password,
+      options: { emailRedirectTo: window.location.origin },
+    });
+    if (error) throw error;
+    return { needsEmailConfirmation: !data.session };
+  };
+  const resetPassword = async (email) => {
+    if (!supabaseClient) throw new Error('Cloud sync has not been configured yet.');
+    const { error } = await supabaseClient.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin });
+    if (error) throw error;
+  };
+  const signOut = async () => {
+    if (!supabaseClient || !userId) return;
+    let localChangesCouldNotSync = false;
+    if (cloudUserId === userId && revision > lastSyncedRevision) {
+      try {
+        const { error: saveError } = await supabaseClient.from('study_progress').upsert({
+          user_id: userId,
+          progress: saved,
+          updated_at: savedUpdatedAt || new Date().toISOString(),
+        }, { onConflict: 'user_id' });
+        if (saveError) throw saveError;
+      } catch {
+        localChangesCouldNotSync = true;
+      }
+    }
+    const { error } = await supabaseClient.auth.signOut();
+    if (error) throw error;
+    setModal(null);
+    setNotice(localChangesCouldNotSync
+      ? 'Signed out. Your latest progress is saved on this device but could not sync to the account.'
+      : 'Signed out. This device copy of your progress is still available.');
+  };
+  const retrySync = () => setSyncRetry((current) => current + 1);
 
   return (
     <div className={`app-shell ${dark ? 'theme-dark' : ''}`}>
-      <Sidebar view={view} onNavigate={navigate} open={sidebarOpen} onClose={() => setSidebarOpen(false)} saved={saved} onInstall={installPrompt ? async () => { await installPrompt.prompt(); setInstallPrompt(null); } : null} />
+      <Sidebar view={view} onNavigate={navigate} open={sidebarOpen} onClose={() => setSidebarOpen(false)} saved={saved} session={session} syncStatus={syncStatus} onAccount={() => setModal({ type: 'account' })} onInstall={installPrompt ? async () => { await installPrompt.prompt(); setInstallPrompt(null); } : null} />
       <main className="main-shell">
         <header className="topbar">
           <button className="mobile-menu icon-action" onClick={() => setSidebarOpen(true)} aria-label="Open menu"><Icon name="menu" /></button>
@@ -297,13 +544,14 @@ function App() {
             <kbd>⌘ K</kbd>
           </form>
           <div className="top-actions">
+            <button className="account-button" onClick={() => setModal({ type: 'account' })} aria-label={session ? `Manage account for ${session.user.email}` : 'Sign in to sync your study progress'}><Icon name="user" size={16} /><span>{session ? accountName : 'Sign in'}</span>{session && <i className={`account-sync-dot sync-${syncStatus}`} />}</button>
             <button className="icon-action theme-toggle" aria-label={`Switch to ${dark ? 'light' : 'dark'} mode`} onClick={() => setDark((current) => !current)}><Icon name={dark ? 'sun' : 'moon'} /></button>
             <button className="icon-action notification-action" aria-label="Notifications" onClick={() => setNotice('You’re all caught up. New GATE updates will appear here.')}><Icon name="bell" /><span /></button>
           </div>
         </header>
 
         <div className="page-content">
-          {view === 'home' && <HomeView saved={saved} onNavigate={navigate} onStudy={startStudying} onSubject={openSubject} onNotice={setNotice} onDailyAnswer={(answer) => setSaved((current) => ({ ...current, answeredQuestions: [...current.answeredQuestions.filter((item) => item.id !== answer.id), answer] }))} onDailyTargetToggle={toggleDailyTarget} />}
+          {view === 'home' && <HomeView saved={saved} saveLabel={syncLabel} onNavigate={navigate} onStudy={startStudying} onSubject={openSubject} onNotice={setNotice} onDailyAnswer={(answer) => setSaved((current) => ({ ...current, answeredQuestions: [...current.answeredQuestions.filter((item) => item.id !== answer.id), answer] }))} onDailyTargetToggle={toggleDailyTarget} />}
           {view === 'syllabus' && <SyllabusView saved={saved} subject={subject} onSelect={setSelectedSubject} onComplete={markSubjectComplete} onStudy={startStudying} onTopicComplete={markTopicComplete} />}
           {view === 'notes' && <NotesView saved={saved} subject={subject} onSelect={setSelectedSubject} onRead={(kind) => setModal({ type: 'note', subject, kind })} onOffline={toggleOffline} onBookmark={toggleBookmark} />}
           {view === 'resources' && <ResourcesView onPlay={(video) => setModal({ type: 'video', video })} />}
@@ -312,21 +560,21 @@ function App() {
           {view === 'formulas' && <FormulaBook saved={saved} onBookmark={(item) => toggleBookmark(item.id, item)} onRevised={(item) => { setSaved((current) => ({ ...current, revisedFormulas: current.revisedFormulas.includes(item.id) ? current.revisedFormulas : [...current.revisedFormulas, item.id] })); addRevisionCard('formula', item.id, item.label, item.subjectId, item.topic); }} />}
           {view === 'mistakes' && <MistakeNotebook saved={saved} onResolve={setMistakeResolved} onNote={saveMistakeNote} onReattempt={reattemptMistake} onSchedule={(item) => addRevisionCard('mistake', item.id, item.question, item.subjectId, item.topic)} />}
           {view === 'revision' && <RevisionPlanner saved={saved} onReview={reviewRevisionCard} onAddTopic={() => { const subjectWithTopic = subjects.find((item) => item.topics.some((topic) => saved.completedSubjects.includes(item.id) || saved.completedTopics.includes(`${item.id}:${topic}`))); if (subjectWithTopic) { const topic = subjectWithTopic.topics.find((item) => saved.completedSubjects.includes(subjectWithTopic.id) || saved.completedTopics.includes(`${subjectWithTopic.id}:${item}`)); addRevisionCard('topic', `${subjectWithTopic.id}:${topic}`, topic, subjectWithTopic.id, topic); } else setNotice('Mark a syllabus topic complete before scheduling it.'); }} onScheduleMistake={() => { const mistake = saved.mistakes.find((item) => !item.resolved); if (mistake) addRevisionCard('mistake', mistake.id, mistake.question, mistake.subjectId, mistake.topic); else setNotice('No unresolved mistakes to schedule yet.'); }} />}
-          {view === 'tutor' && <TutorView saved={saved} onSaveMessages={(tutorMessages) => setSaved((current) => ({ ...current, tutorMessages }))} />}
-          {view === 'settings' && <SettingsView saved={saved} dark={dark} onTheme={() => setDark((value) => !value)} onSave={(profile) => { setSaved((current) => ({ ...current, profile, dailyGoal: profile.preferredHours })); setNotice('Preferences saved on this device.'); }} />}
+          {view === 'tutor' && <TutorView saved={saved} accountEmail={session?.user?.email} cloudConfigured={supabaseConfigured} onSaveMessages={(tutorMessages) => setSaved((current) => ({ ...current, tutorMessages }))} />}
+          {view === 'settings' && <SettingsView saved={saved} dark={dark} accountEmail={session?.user?.email} cloudConfigured={supabaseConfigured} onTheme={() => setDark((value) => !value)} onSave={(profile) => { setSaved((current) => ({ ...current, profile, dailyGoal: profile.preferredHours })); setNotice(session ? 'Preferences saved and syncing to your account.' : 'Preferences saved on this device.'); }} />}
           {view === 'planner' && <PlannerView saved={saved} onTarget={setTarget} onDailyGoal={setDailyGoal} onNavigate={navigate} onSubject={(id) => openSubject(id,'syllabus')} />}
           {view === 'progress' && <ProgressView saved={saved} onNavigate={navigate} onSubject={(id) => openSubject(id,'syllabus')} />}
         </div>
         <footer className="app-footer"><span>Made for focused, free GATE ECE prep.</span><a href={officialLinks.syllabus} target="_blank" rel="noreferrer">Official GATE 2027 source <Icon name="external" size={13} /></a></footer>
       </main>
       <MobileNav view={view} onNavigate={navigate} />
-      {modal && <Modal modal={modal} saved={saved} onClose={() => setModal(null)} onStudyDone={(minutes) => { setSaved((current) => ({ ...current, studiedMinutes: current.studiedMinutes + minutes, studySessions: [...current.studySessions, { date: dayKey(new Date()), minutes, subjectId: modal.subjectId, topic: modal.topic }] })); setNotice(`${minutes} focused minutes added to your progress.`); setModal(null); }} onTestDone={finishTest} onNextTest={(test) => setModal({ type: 'test', test })} />}
+      {modal && <Modal modal={modal} saved={saved} session={session} cloudConfigured={supabaseConfigured} syncStatus={syncStatus} syncError={syncError} onClose={() => setModal(null)} onSignIn={signIn} onSignUp={signUp} onResetPassword={resetPassword} onSignOut={signOut} onRetrySync={retrySync} onStudyDone={(minutes) => { setSaved((current) => ({ ...current, studiedMinutes: current.studiedMinutes + minutes, studySessions: [...current.studySessions, { date: dayKey(new Date()), minutes, subjectId: modal.subjectId, topic: modal.topic }] })); setNotice(`${minutes} focused minutes added to your progress.`); setModal(null); }} onTestDone={finishTest} onNextTest={(test) => setModal({ type: 'test', test })} />}
       {notice && <div className="toast" role="status"><span className="toast-dot" />{notice}<button onClick={() => setNotice('')} aria-label="Dismiss"><Icon name="close" size={15} /></button></div>}
     </div>
   );
 }
 
-function Sidebar({ view, onNavigate, open, onClose, saved, onInstall }) {
+function Sidebar({ view, onNavigate, open, onClose, saved, session, syncStatus, onAccount, onInstall }) {
   return <><div className={`sidebar-scrim ${open ? 'is-visible' : ''}`} onClick={onClose} />
     <aside className={`sidebar ${open ? 'sidebar-open' : ''}`}>
       <button className="brand" onClick={() => onNavigate('home')}><span className="brand-mark"><span /><span /><span /><span /></span><span><strong>GATE ECE</strong><small>STUDY HUB</small></span></button>
@@ -334,7 +582,7 @@ function Sidebar({ view, onNavigate, open, onClose, saved, onInstall }) {
       <nav className="side-nav" aria-label="Main navigation">{NAV_GROUPS.map((group) => <div className="nav-group" key={group.label}><p className="nav-group-label">{group.label}</p>{group.items.map((item) => <button key={item.id} className={`side-nav-item ${view === item.id ? 'active' : ''}`} onClick={() => onNavigate(item.id)}><Icon name={item.icon} size={18} /><span>{item.label}</span></button>)}</div>)}</nav>
       <div className="sidebar-spacer" />
       <div className="offline-card"><div className="offline-icon"><Icon name="download" size={16} /></div><div><strong>Study anywhere</strong><span>{saved.offlineNotes.length ? `${saved.offlineNotes.length} note${saved.offlineNotes.length === 1 ? '' : 's'} saved offline` : 'Save notes for offline'}</span></div>{onInstall && <button onClick={onInstall} aria-label="Install app"><Icon name="arrow" size={15} /></button>}</div>
-      <div className="sidebar-bottom"><span className="sidebar-save-mark"><Icon name="check" size={15} /></span><span className="sidebar-status-copy"><strong>Local progress</strong><small>Saved on this device</small></span></div>
+      <button className="sidebar-bottom account-status-button" onClick={onAccount}><span className="sidebar-save-mark"><Icon name={session ? 'check' : 'user'} size={15} /></span><span className="sidebar-status-copy"><strong>{session ? 'Account connected' : 'Progress on this device'}</strong><small>{session ? (syncStatus === 'saved' ? 'Synced across devices' : syncStatus === 'saving' ? 'Syncing your progress' : 'Account sync needs attention') : 'Sign in to continue anywhere'}</small></span><Icon name="arrow" size={13} /></button>
     </aside>
   </>;
 }
@@ -355,7 +603,7 @@ function PageHeading({ eyebrow, title, copy, action }) {
   return <div className="page-heading"><div><Eyebrow as="p">{eyebrow}</Eyebrow><h1>{title}</h1>{copy && <p className="heading-copy">{copy}</p>}</div>{action}</div>;
 }
 
-function HomeView({ saved, onNavigate, onStudy, onSubject, onNotice, onDailyAnswer, onDailyTargetToggle }) {
+function HomeView({ saved, saveLabel, onNavigate, onStudy, onSubject, onNotice, onDailyAnswer, onDailyTargetToggle }) {
   const doneCount = subjects.filter((item) => getSubjectProgress(item, saved) === 100).length;
   const streak = getStudyStreak(saved.studySessions);
   const subjectProgress = getOverallProgress(saved);
@@ -400,7 +648,7 @@ function HomeView({ saved, onNavigate, onStudy, onSubject, onNotice, onDailyAnsw
     <div className="stats-grid"><StatCard label="Syllabus completion" value={`${subjectProgress}%`} note={`${doneCount} subjects marked complete`}/><StatCard label="Study streak" value={`${streak} days`} note={streak ? 'Keep your daily rhythm' : 'Start a streak today'}/><StatCard label="Questions attempted" value={questionsAttempted} note={accuracy === null ? 'Practice attempts are saved here' : `${questionsCorrect} correct · ${accuracy}% accuracy`}/><StatCard label="Mock tests" value={saved.tests.length ? `${saved.tests[0].score}%` : '—'} note={saved.tests.length ? 'Latest practice set accuracy' : 'Take a practice test to begin'}/></div>
 
     <section className="today-plan">
-      <div className="section-heading"><div><p className="eyebrow">Today’s plan</p><h2>Three focused targets</h2></div><span className="local-only-label">Saved on this device</span></div>
+      <div className="section-heading"><div><p className="eyebrow">Today’s plan</p><h2>Three focused targets</h2></div><span className="local-only-label">{saveLabel}</span></div>
       <div className="daily-plan-grid">{todayTargets.map(({ id, subject: targetSubject, topic, minutes, key }) => {
         const complete = saved.dailyTargetCompletions.includes(key);
         return <article className={`daily-plan-card ${complete ? 'is-complete' : ''}`} key={id}>
@@ -585,13 +833,63 @@ function DailyQuestion({saved,onNotice,onAnswer}) {
 
 function MobileNav({view,onNavigate}) { return <nav className="mobile-bottom-nav">{[{id:'home',label:'Home',icon:'grid'},{id:'syllabus',label:'Study',icon:'book'},{id:'pyq',label:'Practice',icon:'search'},{id:'progress',label:'Progress',icon:'chart'}].map((item)=><button key={item.id} className={(view===item.id||(item.id==='pyq'&&view==='tests'))?'active':''} onClick={()=>onNavigate(item.id)}><Icon name={item.icon} size={18}/><span>{item.label}</span></button>)}</nav>; }
 
-function Modal({ modal, saved, onClose, onStudyDone, onTestDone, onNextTest }) {
+function Modal({ modal, saved, session, cloudConfigured, syncStatus, syncError, onClose, onSignIn, onSignUp, onResetPassword, onSignOut, onRetrySync, onStudyDone, onTestDone, onNextTest }) {
+  if (modal.type === 'account') return <AccountModal session={session} cloudConfigured={cloudConfigured} syncStatus={syncStatus} syncError={syncError} onClose={onClose} onSignIn={onSignIn} onSignUp={onSignUp} onResetPassword={onResetPassword} onSignOut={onSignOut} onRetrySync={onRetrySync} />;
   if (modal.type==='video') return <VideoModal video={modal.video} onClose={onClose} />;
   if (modal.type==='note') return <PopulatedNoteModal {...modal} saved={saved} onClose={onClose} />;
   if (modal.type==='study') return <StudyModal subject={subjects.find((item)=>item.id===modal.subjectId)||subjects[0]} topic={modal.topic} onClose={onClose} onDone={onStudyDone}/>;
   if (modal.type==='test') return <TestModal modal={modal} saved={saved} onClose={onClose} onDone={onTestDone}/>;
   if (modal.type==='result') return <ResultModal result={modal.result} onClose={onClose} onNextTest={onNextTest}/>;
   return null;
+}
+
+function AccountModal({ session, cloudConfigured, syncStatus, syncError, onClose, onSignIn, onSignUp, onResetPassword, onSignOut, onRetrySync }) {
+  const [mode, setMode] = useState('signin');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [working, setWorking] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+
+  const submit = async (event) => {
+    event.preventDefault();
+    setWorking(true);
+    setMessage('');
+    setError('');
+    try {
+      if (mode === 'reset') {
+        await onResetPassword(email.trim());
+        setMessage('Password reset instructions are on the way if this address has an account.');
+      } else if (mode === 'signup') {
+        const result = await onSignUp(email.trim(), password);
+        setMessage(result?.needsEmailConfirmation ? 'Check your email to confirm your account, then sign in here.' : 'Account created. Restoring your study progress…');
+      } else {
+        await onSignIn(email.trim(), password);
+        setMessage('Signed in. Restoring your study progress…');
+      }
+    } catch (submitError) {
+      setError(submitError.message || 'We could not complete that request. Please try again.');
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  const closeOnBackdrop = (event) => { if (event.target === event.currentTarget) onClose(); };
+  if (!cloudConfigured) {
+    return <div className="modal-backdrop" onMouseDown={closeOnBackdrop}><section className="modal account-modal" role="dialog" aria-modal="true" aria-labelledby="account-title"><div className="modal-top"><span className="modal-brand"><i><Icon name="user" size={13}/></i> ACCOUNT SYNC</span><button className="icon-action" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><div className="account-modal-body"><Eyebrow>ONE-TIME SETUP</Eyebrow><h2 id="account-title">Continue your preparation anywhere</h2><p>Cloud sign-in is ready in the app, but this deployment still needs a Supabase project connection.</p><ol className="account-setup-steps"><li>Create a Supabase project and run <code>supabase/migrations/20261206000000_create_study_progress.sql</code> in its SQL Editor.</li><li>Add <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> to the Vercel project environment, then redeploy.</li><li>Set the Supabase Site URL to <code>https://gate-ece-hub.vercel.app</code> and allow that URL for email redirects.</li></ol><p className="account-setup-note">The publishable/anon key belongs in the frontend. Never put a Supabase service-role key in a <code>VITE_</code> variable.</p><button className="button button-outline full-button" onClick={onClose}>Continue with this device</button></div></section></div>;
+  }
+
+  if (session) {
+    const statusCopy = syncStatus === 'loading' ? 'Restoring your latest progress…'
+      : syncStatus === 'saving' ? 'Saving your latest changes…'
+        : syncStatus === 'saved' ? 'Your preparation is synced and ready on your other devices.'
+          : syncStatus === 'offline' ? 'You are offline. Changes stay saved on this device and will sync when you reconnect.'
+            : 'Cloud sync needs attention. Your local progress is still safe on this device.';
+    return <div className="modal-backdrop" onMouseDown={closeOnBackdrop}><section className="modal account-modal" role="dialog" aria-modal="true" aria-labelledby="account-title"><div className="modal-top"><span className="modal-brand"><i><Icon name="user" size={13}/></i> ACCOUNT SYNC</span><button className="icon-action" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><div className="account-modal-body"><Eyebrow>YOUR ACCOUNT</Eyebrow><h2 id="account-title">Continue where you left off</h2><p className="account-email">{session.user.email}</p><div className={`account-sync-state sync-${syncStatus}`}><span><Icon name={syncStatus === 'saved' ? 'check' : syncStatus === 'error' ? 'close' : 'timer'} size={17}/></span><div><strong>{statusCopy}</strong>{syncError && <small>{syncError}</small>}</div></div><p className="account-sync-details">Your syllabus progress, study sessions, bookmarks, mock results, planner, and notes sync to this account.</p><button className="button button-outline full-button" onClick={onRetrySync} disabled={syncStatus === 'loading' || syncStatus === 'saving'}>Sync now <Icon name="arrow" size={14}/></button><button className="button button-quiet full-button" onClick={async () => { setWorking(true); setError(''); try { await onSignOut(); } catch (signOutError) { setError(signOutError.message || 'Could not save and sign out. Please try again.'); } finally { setWorking(false); } }} disabled={working || syncStatus === 'loading'}>{working ? 'Saving…' : 'Sign out'}</button>{error && <p className="account-form-error" role="alert">{error}</p>}</div></section></div>;
+  }
+
+  const formTitle = mode === 'signup' ? 'Create your study account' : mode === 'reset' ? 'Reset your password' : 'Sign in to your study account';
+  return <div className="modal-backdrop" onMouseDown={closeOnBackdrop}><section className="modal account-modal" role="dialog" aria-modal="true" aria-labelledby="account-title"><div className="modal-top"><span className="modal-brand"><i><Icon name="user" size={13}/></i> ACCOUNT SYNC</span><button className="icon-action" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><div className="account-modal-body"><Eyebrow>YOUR PREPARATION, SAVED</Eyebrow><h2 id="account-title">{formTitle}</h2><p>Use the same email on every device to restore your syllabus, practice, and study history.</p><form className="account-form" onSubmit={submit}><label>Email address<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" required /></label>{mode !== 'reset' && <label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} minLength={8} required /></label>}<button className="button button-primary full-button" type="submit" disabled={working}>{working ? 'Please wait…' : mode === 'signup' ? 'Create account' : mode === 'reset' ? 'Send reset email' : 'Sign in'} <Icon name="arrow" size={14}/></button></form>{message && <p className="account-form-message" role="status">{message}</p>}{error && <p className="account-form-error" role="alert">{error}</p>}<div className="account-mode-links">{mode === 'signin' ? <><button onClick={() => { setError(''); setMessage(''); setMode('signup'); }}>Create an account</button><button onClick={() => { setError(''); setMessage(''); setMode('reset'); }}>Forgot password?</button></> : <button onClick={() => { setError(''); setMessage(''); setMode('signin'); }}>Back to sign in</button>}</div><p className="account-local-note">Your current browser copy stays available if you are offline.</p></div></section></div>;
 }
 
 function hasResponse(question, response) {
