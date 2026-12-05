@@ -810,6 +810,8 @@ html { -webkit-text-size-adjust: 100%; }
 .tutor-answer li::marker { color: var(--green); }
 .tutor-answer strong { color: var(--ink-strong); font-weight: 700; }
 .tutor-answer em { color: var(--green); font-style: italic; }
+.tutor-math { padding: 0 2px; color: var(--ink-strong); font: 500 9px 'DM Mono',monospace; white-space: nowrap; }
+.tutor-math-block { width: fit-content; max-width: 100%; padding: 8px 12px; overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); color: var(--ink-strong); font: 500 10px 'DM Mono',monospace; }
 .tutor-answer code { padding: 1px 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface-2); color: var(--ink-strong); font: 8px 'DM Mono',monospace; }
 .tutor-answer pre { max-width: 100%; padding: 9px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); }
 .tutor-answer pre code { padding: 0; border: 0; background: transparent; white-space: pre; }
