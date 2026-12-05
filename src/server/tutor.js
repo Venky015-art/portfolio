@@ -24,6 +24,15 @@ function normalizeOrigin(value) {
   catch { return ''; }
 }
 
+function geminiStatusError(status) {
+  if (status === 400) return 'Gemini rejected this request. Try shortening the question and submit it again.';
+  if (status === 401 || status === 403) return 'Gemini denied API access. The site owner should check the server key and its project permissions.';
+  if (status === 404) return 'The configured Gemini model is unavailable to this API project.';
+  if (status === 429) return 'Gemini usage limits were reached. Check the project limits in AI Studio and try again later.';
+  if (status === 503 || status >= 500) return 'Gemini is temporarily unavailable. Please try again in a minute.';
+  return 'Gemini returned an error (HTTP ' + status + '). Please try again.';
+}
+
 export function createTutorHandler(readEnvironment) {
   function isAllowedOrigin(origin) {
     if (!origin) return false;
@@ -90,24 +99,72 @@ export function createTutorHandler(readEnvironment) {
     }));
     if (image) contents.at(-1)?.parts.push({ inline_data: { mime_type: image.mimeType, data: image.data } });
 
-    try {
-      const upstream = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent', {
-        method: 'POST',
-        headers: { 'x-goog-api-key': apiKey, 'Content-Type': 'application/json' },
-        signal: AbortSignal.timeout(30_000),
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: instructions }] },
-          contents,
-          generationConfig: { maxOutputTokens: 1_400, temperature: 0.2 },
-        }),
-      });
-      const data = await upstream.json();
-      if (!upstream.ok) return json({ error: upstream.status === 429 ? 'The tutor is busy right now. Try again in a minute.' : 'The tutor could not answer this request. Try again shortly.' }, upstream.status === 429 ? 429 : 502);
-      const answer = (data.candidates?.[0]?.content?.parts || []).map((item) => item.text || '').filter(Boolean).join('\n').trim();
-      if (!answer) return json({ error: 'The tutor returned an empty answer. Try rephrasing the question.' }, 502);
-      return json({ answer });
-    } catch {
-      return json({ error: 'The tutor service could not be reached. Please try again.' }, 502);
+    const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent';
+    const body = JSON.stringify({
+      systemInstruction: { parts: [{ text: instructions }] },
+      contents,
+      generationConfig: {
+        maxOutputTokens: 1_400,
+        thinkingConfig: { thinkingLevel: 'low' },
+      },
+    });
+    const requestDeadline = Date.now() + 50_000;
+    let upstream = null;
+    let requestError = null;
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const timeoutMs = Math.min(25_000, requestDeadline - Date.now());
+      if (timeoutMs <= 0) break;
+      try {
+        upstream = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'x-goog-api-key': apiKey, 'Content-Type': 'application/json' },
+          signal: AbortSignal.timeout(timeoutMs),
+          body,
+        });
+        if (upstream.status !== 503 || attempt > 0) break;
+        console.warn('[tutor] Gemini returned 503; retrying once.');
+        try { await upstream.body?.cancel(); } catch {}
+        upstream = null;
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      } catch (error) {
+        requestError = error;
+        const retryable = error?.name === 'TimeoutError' || error?.name === 'AbortError' || error instanceof TypeError;
+        const causeCode = error?.cause?.code;
+        console.error('[tutor] Gemini connection failed', {
+          attempt: attempt + 1,
+          errorName: error?.name || 'UnknownError',
+          ...(typeof causeCode === 'string' ? { causeCode } : {}),
+        });
+        if (attempt > 0 || !retryable || Date.now() >= requestDeadline) break;
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
     }
+
+    if (!upstream) {
+      const timedOut = requestError?.name === 'TimeoutError' || requestError?.name === 'AbortError';
+      return json({
+        error: timedOut
+          ? 'Gemini took too long to respond. Try again shortly; the service may be busy.'
+          : 'Could not connect to Gemini. Please retry; if this continues, check the server runtime logs.',
+      }, timedOut ? 504 : 502);
+    }
+
+    const data = await upstream.json().catch(() => null);
+    if (!upstream.ok) {
+      const providerStatus = typeof data?.error?.status === 'string' ? data.error.status : undefined;
+      console.error('[tutor] Gemini returned an error response', {
+        httpStatus: upstream.status,
+        ...(providerStatus ? { providerStatus } : {}),
+      });
+      return json({ error: geminiStatusError(upstream.status) }, upstream.status === 429 ? 429 : 502);
+    }
+    if (!data) {
+      console.error('[tutor] Gemini returned a non-JSON response.');
+      return json({ error: 'Gemini returned an unreadable response. Please try again.' }, 502);
+    }
+    const answer = (data.candidates?.[0]?.content?.parts || []).map((item) => item.text || '').filter(Boolean).join('\n').trim();
+    if (!answer) return json({ error: 'Gemini returned an empty answer. Try rephrasing the question.' }, 502);
+    return json({ answer });
   };
 }

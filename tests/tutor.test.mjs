@@ -84,6 +84,64 @@ test('sends text and images to Gemini server-side and returns only the answer', 
   assert.equal(body.contents.at(-1).parts[0].text, 'Explain sampling.');
   assert.deepEqual(body.contents.at(-1).parts[1].inline_data, { mime_type: 'image/png', data: 'YQ==' });
   assert.match(body.systemInstruction.parts[0].text, /GATE ECE 2027/);
+  assert.deepEqual(body.generationConfig.thinkingConfig, { thinkingLevel: 'low' });
+  assert.equal('temperature' in body.generationConfig, false);
+});
+
+test('retries one transient Gemini connection failure without exposing the key', async () => {
+  setEnvironment({ GEMINI_API_KEY: 'test-secret' });
+  let calls = 0;
+  const originalConsoleError = console.error;
+  const diagnostics = [];
+  console.error = (...args) => diagnostics.push(args);
+  globalThis.fetch = async () => {
+    calls += 1;
+    if (calls === 1) throw new TypeError('simulated network failure');
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'A clean response.' }] } }] }), { status: 200 });
+  };
+
+  try {
+    const response = await tutor(request(payload()));
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).answer, 'A clean response.');
+  } finally {
+    console.error = originalConsoleError;
+  }
+  assert.equal(calls, 2);
+  assert.equal(JSON.stringify(diagnostics).includes('test-secret'), false);
+  assert.equal(diagnostics[0][1].errorName, 'TypeError');
+});
+
+test('retries one transient Gemini 503 and returns an actionable key error', async () => {
+  setEnvironment({ GEMINI_API_KEY: 'test-secret' });
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    if (calls === 1) return new Response(JSON.stringify({ error: { status: 'UNAVAILABLE' } }), { status: 503 });
+    return new Response(JSON.stringify({ error: { status: 'PERMISSION_DENIED', message: 'private provider details' } }), { status: 403 });
+  };
+
+  const response = await tutor(request(payload()));
+  const result = await response.json();
+  assert.equal(response.status, 502);
+  assert.equal(calls, 2);
+  assert.match(result.error, /check the server key and its project permissions/i);
+  assert.equal(result.error.includes('private provider details'), false);
+});
+
+test('returns a clear timeout message after a bounded retry', async () => {
+  setEnvironment({ GEMINI_API_KEY: 'test-secret' });
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    throw new DOMException('request timeout', 'TimeoutError');
+  };
+
+  const response = await tutor(request(payload()));
+  const result = await response.json();
+  assert.equal(response.status, 504);
+  assert.equal(calls, 2);
+  assert.match(result.error, /took too long to respond/i);
 });
 
 test('applies the configured Netlify rate limit', () => {
