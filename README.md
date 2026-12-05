@@ -19,7 +19,7 @@ npm run dev
 ```
 
 Create a production bundle with `npm run build`; preview it with `npm run preview`.
-`npm run dev` serves the frontend only. To run the serverless tutor route locally, use Netlify CLI (`netlify dev`) after installing/configuring that CLI.
+`npm run dev` serves the frontend only. To run serverless tutor routes locally, use the corresponding platform CLI (`netlify dev` or `vercel dev`) after installing and authenticating it.
 
 ## App behavior
 
@@ -27,9 +27,9 @@ Create a production bundle with `npm run build`; preview it with `npm run previe
 - The service worker caches the app shell and same-origin assets for offline access after the first visit. Note content is bundled with the app.
 - The PYQ and mock question bank is a small, clearly labelled local preview set. The practice flow supports MCQ, MSQ, and NAT responses, question navigation/review, and saved question-by-question results; MCQ negative marking is applied without penalising MSQ/NAT. It is not a complete or verified archive of GATE questions; official question-paper and answer-key archives are linked from the app.
 - Incorrect attempted mock questions are copied into the local mistake notebook; each record includes the original response and explanation, editable personal notes, resolution state, and reattempt. Due topic, formula, and mistake revisions use a 1/3/7/14/30-day schedule.
-- The AI tutor posts only to the same-origin Netlify function and uses the server-side `GEMINI_API_KEY` already configured for this site. The key is read by the function and is never part of the frontend bundle. Without the key in the Functions scope, the endpoint responds with a setup message.
-- For a custom Netlify domain not represented by the site's `URL`, set `TUTOR_ALLOWED_ORIGINS` to a comma-separated list of exact HTTPS origins.
-- The tutor endpoint validates origin, request size, message formats, and image types, and applies an 8-request-per-minute Netlify rate limit by IP and domain. The app has no sign-in or per-user cloud quota; conversation history stays in browser storage.
+- The AI tutor posts to a same-origin serverless route on either host. The Gemini key is read server-side and is never part of the frontend bundle. Set `GEMINI_API_KEY` in the host's function/runtime environment; a Netlify variable does not transfer to Vercel.
+- The tutor validates origins, payload size, message formats, and image types. Netlify applies an 8-request-per-minute platform rate limit by IP and domain. Vercel applies an 8-request-per-minute per-function-instance limit; use Vercel Firewall for a shared limit across instances.
+- For a custom domain that is not automatically recognized by the host, set `TUTOR_ALLOWED_ORIGINS` to a comma-separated list of exact HTTPS origins.
 - Profile, subject priorities, theme, reminders, formulas, tutor history, mistakes, revision queue, and test review are browser-local. There is no sign-in, cloud backup, or multi-device sync.
 - The syllabus page links directly to the official GATE 2027 EC PDF and official syllabus index. Check the PDF for the authoritative topic scope.
 
@@ -37,7 +37,11 @@ Create a production bundle with `npm run build`; preview it with `npm run previe
 
 `netlify.toml` builds with `npm run build`, publishes `dist`, and routes `/api/tutor` to the serverless function in `netlify/functions`. Pushing to the connected Git repository's `main` branch triggers a deploy only if a Netlify site is linked to that repository. This repository does not contain a Netlify site ID or deployment credentials.
 
-Run `npm test` for Netlify tutor endpoint tests and `npm run build` for the production bundle.
+## Vercel
+
+`vercel.json` uses `npm run build` and publishes `dist`. Vercel detects `api/tutor.ts` as the `/api/tutor` serverless function. Add `GEMINI_API_KEY` to the Vercel project's environment variables for Production and Preview, then redeploy. The repository can be imported from GitHub to enable automatic deployments on pushes. This workspace does not have a Vercel CLI login or deployment token configured.
+
+Run `npm test` to check both platform tutor handlers and `npm run build` to create the frontend production bundle.
 
 ## Official references
 

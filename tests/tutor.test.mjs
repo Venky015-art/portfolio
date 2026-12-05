@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import tutor, { config } from '../netlify/functions/tutor.mts';
+import vercelTutor from '../api/tutor.ts';
 
 const originalNetlify = globalThis.Netlify;
 const originalFetch = globalThis.fetch;
+const envKeys = ['URL', 'DEPLOY_PRIME_URL', 'VERCEL_URL', 'VERCEL_PROJECT_PRODUCTION_URL', 'GEMINI_API_KEY', 'TUTOR_ALLOWED_ORIGINS', 'NETLIFY_DEV', 'VERCEL_ENV'];
+const originalEnvironment = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
 let environment;
 
 function setEnvironment(values = {}) {
@@ -21,10 +24,10 @@ function payload(overrides = {}) {
   };
 }
 
-function request(body, origin = 'https://hub.example', method = 'POST') {
+function request(body, origin = 'https://hub.example', method = 'POST', ip = '198.51.100.1') {
   return new Request('https://hub.example/api/tutor', {
     method,
-    headers: { Origin: origin, 'Content-Type': 'application/json' },
+    headers: { Origin: origin, 'Content-Type': 'application/json', 'x-forwarded-for': ip },
     body: method === 'POST' ? JSON.stringify(body) : undefined,
   });
 }
@@ -38,6 +41,10 @@ test.after(() => {
   if (originalNetlify === undefined) delete globalThis.Netlify;
   else globalThis.Netlify = originalNetlify;
   globalThis.fetch = originalFetch;
+  for (const key of envKeys) {
+    if (originalEnvironment[key] === undefined) delete process.env[key];
+    else process.env[key] = originalEnvironment[key];
+  }
 });
 
 test('rejects unsupported methods and unapproved origins', async () => {
@@ -81,4 +88,32 @@ test('sends text and images to Gemini server-side and returns only the answer', 
 
 test('applies the configured Netlify rate limit', () => {
   assert.deepEqual(config.rateLimit, { windowLimit: 8, windowSize: 60, aggregateBy: ['ip', 'domain'] });
+});
+
+test('Vercel route accepts its project domain and keeps Gemini calls server-side', async () => {
+  delete globalThis.Netlify;
+  process.env.VERCEL_PROJECT_PRODUCTION_URL = 'hub.example';
+  process.env.GEMINI_API_KEY = 'test-vercel-secret';
+  let outbound;
+  globalThis.fetch = async (url, options) => {
+    outbound = { url, options };
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'A sampled signal is represented at discrete time instants.' }] } }] }), { status: 200 });
+  };
+
+  const response = await vercelTutor.fetch(request(payload(), 'https://hub.example', 'POST', '198.51.100.77'));
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).answer, 'A sampled signal is represented at discrete time instants.');
+  assert.equal(outbound.options.headers['x-goog-api-key'], 'test-vercel-secret');
+});
+
+test('Vercel tutor route limits repeated calls per function instance', async () => {
+  delete globalThis.Netlify;
+  process.env.VERCEL_PROJECT_PRODUCTION_URL = 'hub.example';
+  delete process.env.GEMINI_API_KEY;
+  const responses = [];
+  for (let index = 0; index < 9; index += 1) {
+    responses.push(await vercelTutor.fetch(request(payload(), 'https://hub.example', 'POST', '198.51.100.88')));
+  }
+  assert.equal(responses[7].status, 503);
+  assert.equal(responses[8].status, 429);
 });
