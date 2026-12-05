@@ -78,13 +78,13 @@ test('sends text and images to Gemini server-side and returns only the answer', 
   const response = await tutor(request(payload({ image: 'data:image/png;base64,YQ==' })));
   assert.equal(response.status, 200);
   assert.equal((await response.json()).answer, 'Sampling maps a continuous signal to discrete-time values.');
-  assert.match(outbound.url, /gemini-3\.8-flash:generateContent/);
+  assert.match(outbound.url, /gemini-3\.5-flash-lite:generateContent/);
   assert.equal(outbound.options.headers['x-goog-api-key'], 'test-secret');
   const body = JSON.parse(outbound.options.body);
   assert.equal(body.contents.at(-1).parts[0].text, 'Explain sampling.');
   assert.deepEqual(body.contents.at(-1).parts[1].inline_data, { mime_type: 'image/png', data: 'YQ==' });
   assert.match(body.systemInstruction.parts[0].text, /GATE ECE 2027/);
-  assert.deepEqual(body.generationConfig.thinkingConfig, { thinkingLevel: 'low' });
+  assert.deepEqual(body.generationConfig.thinkingConfig, { thinkingLevel: 'minimal' });
   assert.equal('temperature' in body.generationConfig, false);
 });
 

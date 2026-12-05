@@ -99,13 +99,13 @@ export function createTutorHandler(readEnvironment) {
     }));
     if (image) contents.at(-1)?.parts.push({ inline_data: { mime_type: image.mimeType, data: image.data } });
 
-    const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent';
+    const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
     const body = JSON.stringify({
       systemInstruction: { parts: [{ text: instructions }] },
       contents,
       generationConfig: {
         maxOutputTokens: 1_400,
-        thinkingConfig: { thinkingLevel: 'low' },
+        thinkingConfig: { thinkingLevel: 'minimal' },
       },
     });
     const requestDeadline = Date.now() + 50_000;
