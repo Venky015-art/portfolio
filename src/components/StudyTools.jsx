@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { formulaEntries } from '../data/formulas.js';
 import { subjects } from '../data/study.js';
+import { parseTutorMarkdown, tokenizeTutorInline } from '../lib/tutorMarkdown.js';
 
 function PageHeading({ eyebrow, title, copy, action }) {
   return <div className="page-heading"><div><p className="eyebrow">{eyebrow}</p><h1>{title}</h1>{copy && <p className="heading-copy">{copy}</p>}</div>{action}</div>;
@@ -8,6 +9,33 @@ function PageHeading({ eyebrow, title, copy, action }) {
 
 function EmptyState({ title, copy }) {
   return <div className="empty-state"><h3>{title}</h3><p>{copy}</p></div>;
+}
+
+function TutorInline({ text }) {
+  return tokenizeTutorInline(text).map((token, index) => {
+    if (token.type === 'strong') return <strong key={index}>{token.value}</strong>;
+    if (token.type === 'emphasis') return <em key={index}>{token.value}</em>;
+    if (token.type === 'code') return <code key={index}>{token.value}</code>;
+    return token.value;
+  });
+}
+
+function TutorAnswer({ content }) {
+  return <div className="tutor-answer">{parseTutorMarkdown(content).map((block, index) => {
+    if (block.type === 'heading') {
+      const Heading = `h${Math.min(block.level + 2, 6)}`;
+      return <Heading key={index}><TutorInline text={block.value}/></Heading>;
+    }
+    if (block.type === 'unordered-list' || block.type === 'ordered-list') {
+      const List = block.type === 'ordered-list' ? 'ol' : 'ul';
+      return <List key={index}>{block.items.map((item, itemIndex) => <li key={itemIndex}><TutorInline text={item}/></li>)}</List>;
+    }
+    if (block.type === 'blockquote') {
+      return <blockquote key={index}>{block.lines.map((line, lineIndex) => <Fragment key={lineIndex}>{lineIndex > 0 && <br/>}<TutorInline text={line}/></Fragment>)}</blockquote>;
+    }
+    if (block.type === 'code-block') return <pre key={index}><code>{block.value}</code></pre>;
+    return <p key={index}>{block.lines.map((line, lineIndex) => <Fragment key={lineIndex}>{lineIndex > 0 && <br/>}<TutorInline text={line}/></Fragment>)}</p>;
+  })}</div>;
 }
 
 export function FormulaBook({ saved, onBookmark, onRevised }) {
@@ -136,6 +164,6 @@ export function TutorView({ saved, onSaveMessages }) {
   };
   return <>
     <PageHeading eyebrow="CONTEXT-AWARE STUDY HELP" title="AI study tutor." copy="Ask for explanations, problem-solving, PYQ walkthroughs, quizzes, or revision notes. Conversation history is saved locally in this browser." action={<button className="text-link" onClick={()=>storeMessages([])}>Clear history</button>} />
-    <div className="tutor-layout"><section className="content-card tutor-conversation"><div className="tutor-message-list">{messages.length===0?<EmptyState title="Start with a topic or question." copy="Answers use an external AI service only when the server-side Netlify API key is configured." />:messages.map((message)=><article className={`tutor-message ${message.role}`} key={message.id}><span className="eyebrow">{message.role==='assistant'?'AI TUTOR':`YOU · ${message.mode?.toUpperCase()||'QUESTION'}`}</span><p>{message.content}</p>{message.role==='assistant'&&<button className="text-link" onClick={()=>navigator.clipboard?.writeText(message.content).catch(()=>setError('Clipboard access is unavailable.'))}>Copy response</button>}</article>)}</div><form className="tutor-prompt" onSubmit={ask}><textarea value={prompt} onChange={(event)=>setPrompt(event.target.value)} rows="3" maxLength="4000" placeholder={tutorStarters[mode]} aria-label="Ask the AI tutor" /><div className="tutor-prompt-actions"><label className="button button-outline">Attach image<input type="file" accept="image/png,image/jpeg,image/webp" onChange={uploadImage} /></label>{image&&<span>{image.name}<button type="button" className="text-link" onClick={()=>setImage(null)}>Remove</button></span>}<button className="button button-primary" disabled={busy}>{busy?'Thinking…':'Ask tutor'}</button></div>{error&&<p className="tutor-error" role="alert">{error}</p>}</form></section><aside className="content-card tutor-context"><span className="eyebrow">TUTOR MODE</span><label>Mode<select value={mode} onChange={(event)=>setMode(event.target.value)}>{tutorModes.map((item)=><option value={item.id} key={item.id}>{item.label}</option>)}</select></label><label>Subject<select value={subjectId} onChange={(event)=>changeSubject(event.target.value)}>{subjects.map((item)=><option value={item.id} key={item.id}>{item.name}</option>)}</select></label><label>Topic<select value={topic} onChange={(event)=>setTopic(event.target.value)}>{currentSubject.topics.map((item)=><option key={item}>{item}</option>)}</select></label><button className="button button-outline" disabled={busy||!messages.some((item)=>item.role==='user')} onClick={regenerate}>Regenerate last answer</button><p>AI responses may be incorrect. Verify calculations and consult official sources for exam facts. Never use the tutor as an official PYQ archive.</p><small>Server key required: <code>OPENAI_API_KEY</code></small></aside></div>
+    <div className="tutor-layout"><section className="content-card tutor-conversation"><div className="tutor-message-list">{messages.length===0?<EmptyState title="Start with a topic or question." copy="Answers use an external AI service when a server-side Gemini key is configured." />:messages.map((message)=><article className={`tutor-message ${message.role}`} key={message.id}><span className="eyebrow">{message.role==='assistant'?'AI TUTOR':`YOU · ${message.mode?.toUpperCase()||'QUESTION'}`}</span>{message.role==='assistant'?<TutorAnswer content={message.content}/>:<p className="tutor-message-copy">{message.content}</p>}{message.role==='assistant'&&<button className="text-link" onClick={()=>navigator.clipboard?.writeText(message.content).catch(()=>setError('Clipboard access is unavailable.'))}>Copy response</button>}</article>)}</div><form className="tutor-prompt" onSubmit={ask}><textarea value={prompt} onChange={(event)=>setPrompt(event.target.value)} rows="3" maxLength="4000" placeholder={tutorStarters[mode]} aria-label="Ask the AI tutor" /><div className="tutor-prompt-actions"><label className="button button-outline">Attach image<input type="file" accept="image/png,image/jpeg,image/webp" onChange={uploadImage} /></label>{image&&<span>{image.name}<button type="button" className="text-link" onClick={()=>setImage(null)}>Remove</button></span>}<button className="button button-primary" disabled={busy}>{busy?'Thinking…':'Ask tutor'}</button></div>{error&&<p className="tutor-error" role="alert">{error}</p>}</form></section><aside className="content-card tutor-context"><span className="eyebrow">TUTOR MODE</span><label>Mode<select value={mode} onChange={(event)=>setMode(event.target.value)}>{tutorModes.map((item)=><option value={item.id} key={item.id}>{item.label}</option>)}</select></label><label>Subject<select value={subjectId} onChange={(event)=>changeSubject(event.target.value)}>{subjects.map((item)=><option value={item.id} key={item.id}>{item.name}</option>)}</select></label><label>Topic<select value={topic} onChange={(event)=>setTopic(event.target.value)}>{currentSubject.topics.map((item)=><option key={item}>{item}</option>)}</select></label><button className="button button-outline" disabled={busy||!messages.some((item)=>item.role==='user')} onClick={regenerate}>Regenerate last answer</button><p>AI responses may be incorrect. Verify calculations and consult official sources for exam facts. Never use the tutor as an official PYQ archive.</p><small>Server key required: <code>GEMINI_API_KEY</code></small></aside></div>
   </>;
 }

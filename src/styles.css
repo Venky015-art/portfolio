@@ -798,7 +798,22 @@ html { -webkit-text-size-adjust: 100%; }
 .tutor-message-list { display: grid; align-content: start; gap: 9px; flex: 1; max-height: 55vh; overflow-y: auto; }
 .tutor-message { max-width: 90%; padding: 11px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface-2); }
 .tutor-message.user { justify-self: end; background: var(--green-soft); }
-.tutor-message p { margin: 6px 0; color: var(--ink); font-size: 9px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tutor-message-copy { margin: 6px 0; color: var(--ink); font-size: 9px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tutor-answer { margin: 7px 0 9px; color: var(--ink); font-size: 9.5px; line-height: 1.75; overflow-wrap: anywhere; }
+.tutor-answer > * { margin: 0; }
+.tutor-answer > * + * { margin-top: 9px; }
+.tutor-answer h3,.tutor-answer h4,.tutor-answer h5,.tutor-answer h6 { color: var(--ink-strong); font-family: Manrope,sans-serif; font-weight: 700; line-height: 1.45; }
+.tutor-answer h3 { font-size: 11px; }
+.tutor-answer h4,.tutor-answer h5,.tutor-answer h6 { font-size: 10px; }
+.tutor-answer ul,.tutor-answer ol { display: grid; gap: 5px; padding-left: 19px; }
+.tutor-answer li { padding-left: 2px; }
+.tutor-answer li::marker { color: var(--green); }
+.tutor-answer strong { color: var(--ink-strong); font-weight: 700; }
+.tutor-answer em { color: var(--green); font-style: italic; }
+.tutor-answer code { padding: 1px 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface-2); color: var(--ink-strong); font: 8px 'DM Mono',monospace; }
+.tutor-answer pre { max-width: 100%; padding: 9px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); }
+.tutor-answer pre code { padding: 0; border: 0; background: transparent; white-space: pre; }
+.tutor-answer blockquote { padding: 3px 0 3px 10px; border-left: 2px solid var(--green); color: var(--muted); }
 .tutor-prompt { display: grid; gap: 8px; padding-top: 12px; margin-top: 12px; border-top: 1px solid var(--line); }
 .tutor-prompt-actions { display: flex; align-items: center; justify-content: space-between; gap: 7px; }
 .tutor-prompt-actions label { position: relative; overflow: hidden; }
