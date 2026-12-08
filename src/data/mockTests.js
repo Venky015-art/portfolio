@@ -7,7 +7,10 @@ const fmt = (value, digits = 2) => {
 };
 
 function makeQuestion(template, variant, question, correct, distractors, solution, marks = 1) {
-  const choices = [String(correct), ...distractors.map(String).filter((choice) => String(choice) !== String(correct))];
+  const choices = [];
+  [String(correct), ...distractors.map(String)].forEach((choice) => {
+    if (!choices.includes(choice)) choices.push(choice);
+  });
   const fallbacks = ['None of these', 'All of these', 'Insufficient information'];
   fallbacks.forEach((choice) => { if (choices.length < 4 && !choices.includes(choice)) choices.push(choice); });
   const answer = variant % choices.length;
@@ -27,6 +30,14 @@ function makeQuestion(template, variant, question, correct, distractors, solutio
 }
 
 const templates = [
+  {
+    key: 'aptitude-percent', subject: 'General Aptitude', topic: 'Numerical Ability',
+    build: (v, t) => { const orig = 40 + (v % 8) * 10; const pct = [10, 20, 25, 50][v % 4]; const nextVal = orig * (1 + pct / 100); return makeQuestion(t, v, `A quantity rises from ${orig} to ${fmt(nextVal)}. What is the percentage increase?`, `${pct}%`, [`${pct + 10}%`, `${pct + 5}%`, `${Math.max(5, pct - 5)}%`], `Percentage change = (new - original)/original x 100% = (${fmt(nextVal)} - ${orig})/${orig} x 100% = ${pct}%.`); },
+  },
+  {
+    key: 'aptitude-work', subject: 'General Aptitude', topic: 'Numerical Ability',
+    build: (v, t) => { const a = 3 + (v % 4) * 3; const b = a * 2; const combined = (a * b) / (a + b); return makeQuestion(t, v, `Pipe A fills a tank in ${a} hours and Pipe B fills it in ${b} hours. Working together, how many hours do they take?`, `${fmt(combined)} h`, [`${a + b} h`, `${fmt((a + b) / 2)} h`, `${a} h`], `Combined rate = 1/${a} + 1/${b} = ${a + b}/${a * b} tank/h, so time = ${fmt(combined)} h.`); },
+  },
   {
     key: 'math-eigenvalue', subject: 'Engineering Mathematics', topic: 'Linear Algebra',
     build: (v, t) => { const a = 2 + v % 13; const b = a + 1 + v % 7; const correct = Math.max(a, b); return makeQuestion(t, v, `For A = diag(${a}, ${b}), what is the largest eigenvalue?`, correct, [Math.min(a, b), a + b, a * b], `A diagonal matrix has its diagonal entries as eigenvalues. The largest is ${correct}.`); },
@@ -174,6 +185,8 @@ const templates = [
 ];
 
 const subjectByTestName = [
+  ['General Aptitude', 'General Aptitude'],
+  ['Digital Circuits', 'Digital Circuits'],
   ['Digital Electronics', 'Digital Circuits'],
   ['Analog Circuits', 'Analog Circuits'],
   ['Signals & Systems', 'Signals & Systems'],
@@ -182,6 +195,7 @@ const subjectByTestName = [
   ['Network Theory', 'Network Theory'],
   ['Electronic Devices', 'Electronic Devices'],
   ['Engineering Mathematics', 'Engineering Mathematics'],
+  ['Electromagnetics', 'Electromagnetics'],
 ];
 
 export function generateMockQuestionSet(testName, { sequence = 0, variantStart = 0 } = {}) {

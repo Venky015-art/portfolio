@@ -18,8 +18,7 @@ export const pyqYears = Array.from({ length: 20 }, (_, index) => String(2026 - i
 
 export function pyqPdfUrl(year, paperSet = '') {
   const slug = `gate-ece-${year}${paperSet ? `-${paperSet.toLowerCase().replaceAll(' ', '-')}` : ''}`;
-  const pdf = `https://pdf.questions.examgoal.com/download/paper/gate/gate-ece/${slug}/en.pdf`;
-  return `https://docs.google.com/viewer?url=${encodeURIComponent(pdf)}&embedded=true`;
+  return `https://pdf.questions.examgoal.com/download/paper/gate/gate-ece/${slug}/en.pdf`;
 }
 
 export function pyqPaperSets(year) {
@@ -40,7 +39,7 @@ export const subjects = [
 ];
 
 export const noteKinds = [
-  { id:'handwritten', label:'Handwritten notes', symbol:'✎', title:(s)=>`${s} concept notes`, description:'A visual, easy-to-follow walkthrough for your core concepts.', meta:'5 concept briefs', duration:'18 min' },
+  { id:'handwritten', label:'Concept notes', symbol:'✎', title:(s)=>`${s} concept notes`, description:'A visual, easy-to-follow walkthrough for your core concepts.', meta:'5 concept briefs', duration:'18 min' },
   { id:'short', label:'Short notes', symbol:'≡', title:(s)=>`${s} at a glance`, description:'The key ideas, condensed for a focused revision session.', meta:'5 topic summaries', duration:'8 min' },
   { id:'formula', label:'Formula sheet', symbol:'ƒx', title:(s)=>`${s} formula sheet`, description:'Important relationships and quick reminders in one place.', meta:'4 key formulas', duration:'5 min' },
   { id:'important', label:'Important questions', symbol:'?', title:(s)=>`${s} practice set`, description:'High-value question patterns to help test your understanding.', meta:'3 questions', duration:'10 min' },
@@ -52,10 +51,12 @@ export const resources = [
   { subject:'Engineering Mathematics', channel:'GATE Wallah English', brand:'pw', note:'GATE-focused concept lessons', url:youtube('GATE Wallah English Engineering Mathematics GATE'), videoId:'tXVHu4Vz1SI', videoTitle:'Basic Single Variable Calculus · GATE' },
   { subject:'Engineering Mathematics', channel:'Unacademy GATE', brand:'unacademy', note:'Free topic-wise lectures', url:youtube('Unacademy GATE Engineering Mathematics English') },
   { subject:'Engineering Mathematics', channel:'Neso Academy', brand:'neso', note:'Clear engineering fundamentals', url:'https://www.youtube.com/@nesoacademy' },
-  { subject:'Digital Electronics', channel:'Neso Academy', brand:'neso', note:'Digital logic & circuit design', url:'https://www.youtube.com/@nesoacademy', videoId:'dg5a9G_ibdE', videoTitle:'GATE Solved Problems · Logic Gates' },
-  { subject:'Digital Electronics', channel:'GATE Wallah English', brand:'pw', note:'GATE-focused concept lessons', url:youtube('GATE Wallah English Digital Electronics GATE') },
-  { subject:'Analog Electronics', channel:'All About Electronics', brand:'allabout', note:'Analog & device tutorials', url:'https://www.youtube.com/@ALLABOUTELECTRONICS', videoId:'kiiA6WTCQn0', videoTitle:'Introduction to Operational Amplifiers' },
-  { subject:'Analog Electronics', channel:'Neso Academy', brand:'neso', note:'Circuit concepts & examples', url:'https://www.youtube.com/@nesoacademy' },
+  { subject:'General Aptitude', channel:'GATE Wallah English', brand:'pw', note:'Quantitative & verbal aptitude', url:youtube('GATE Wallah English General Aptitude GATE') },
+  { subject:'General Aptitude', channel:'Unacademy GATE', brand:'unacademy', note:'Aptitude problem-solving sessions', url:youtube('Unacademy GATE General Aptitude English') },
+  { subject:'Digital Circuits', channel:'Neso Academy', brand:'neso', note:'Digital logic & circuit design', url:'https://www.youtube.com/@nesoacademy', videoId:'dg5a9G_ibdE', videoTitle:'GATE Solved Problems · Logic Gates' },
+  { subject:'Digital Circuits', channel:'GATE Wallah English', brand:'pw', note:'GATE-focused concept lessons', url:youtube('GATE Wallah English Digital Electronics GATE') },
+  { subject:'Analog Circuits', channel:'All About Electronics', brand:'allabout', note:'Analog & device tutorials', url:'https://www.youtube.com/@ALLABOUTELECTRONICS', videoId:'kiiA6WTCQn0', videoTitle:'Introduction to Operational Amplifiers' },
+  { subject:'Analog Circuits', channel:'Neso Academy', brand:'neso', note:'Circuit concepts & examples', url:'https://www.youtube.com/@nesoacademy' },
   { subject:'Signals & Systems', channel:'NPTEL', brand:'nptel', note:'University-level course lectures', url:'https://www.youtube.com/@nptelhrd', videoId:'0nZYen9w_eo', videoTitle:'Introduction to Signals & Systems' },
   { subject:'Signals & Systems', channel:'GATE Wallah English', brand:'pw', note:'GATE-focused concept lessons', url:youtube('GATE Wallah English Signals Systems GATE') },
   { subject:'Communication Systems', channel:'NPTEL', brand:'nptel', note:'Communication systems courses', url:'https://www.youtube.com/@nptelhrd', videoId:'VkYlEaMcAtE', videoTitle:'Basics of Wireless Communication Systems' },
@@ -66,6 +67,8 @@ export const resources = [
   { subject:'Network Theory', channel:'GATE Wallah English', brand:'pw', note:'GATE-focused concept lessons', url:youtube('GATE Wallah English Network Theory GATE') },
   { subject:'Electronic Devices', channel:'All About Electronics', brand:'allabout', note:'Semiconductors & devices', url:'https://www.youtube.com/@ALLABOUTELECTRONICS', videoId:'l9LBIy9Ioxo', videoTitle:'Enhancement MOSFET · Construction & Operation' },
   { subject:'Electronic Devices', channel:'Neso Academy', brand:'neso', note:'Device physics & transistor basics', url:'https://www.youtube.com/@nesoacademy' },
+  { subject:'Electromagnetics', channel:'NPTEL', brand:'nptel', note:'Transmission lines & wave propagation', url:'https://www.youtube.com/@nptelhrd', videoId:'pG2sXQf4gHk', videoTitle:'Electromagnetic Fields & Waves' },
+  { subject:'Electromagnetics', channel:'GATE Wallah English', brand:'pw', note:'Electromagnetics GATE lectures', url:youtube('GATE Wallah English Electromagnetics GATE') },
 ];
 
 // Local preview questions are original practice examples; they are not represented as official GATE PYQs.
