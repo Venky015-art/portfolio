@@ -335,7 +335,8 @@ button:disabled { cursor: not-allowed; opacity: .45; }
 .disclaimer-line svg { color: #b28b61; }
 
 /* Notes */
-.subject-filter-row { display: flex; gap: 7px; overflow-x: auto; padding-bottom: 11px; scrollbar-width: thin; }
+.subject-filter-row { display: flex; gap: 7px; overflow-x: auto; padding-bottom: 11px; scrollbar-width: none; }
+.subject-filter-row::-webkit-scrollbar { display: none; }
 .filter-chip { min-height: 30px; display: flex; align-items: center; gap: 6px; padding: 0 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--muted); font-size: 8px; white-space: nowrap; transition: .16s; }
 .filter-chip:hover { border-color: var(--line-strong); }
 .filter-chip.active { border-color: #bdcfbf; background: var(--green-soft); color: var(--green-deep); font-weight: 700; }
@@ -1702,5 +1703,322 @@ textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--green);
     height: 60vh;
     min-height: 320px;
     padding: 8px;
+  }
+}
+
+
+/* Apple-inspired Liquid Glass material system (preserving existing palette & fonts) */
+:root {
+  --glass-bg: rgba(255, 255, 255, 0.72);
+  --glass-bg-elevated: rgba(252, 253, 251, 0.80);
+  --glass-bg-subtle: rgba(247, 249, 248, 0.62);
+  --glass-border: rgba(255, 255, 255, 0.78);
+  --glass-border-outer: rgba(32, 43, 48, 0.08);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --glass-blur: blur(22px) saturate(165%);
+  --glass-blur-sm: blur(14px) saturate(145%);
+}
+
+:root[data-theme='dark'] {
+  --glass-bg: rgba(17, 24, 39, 0.64);
+  --glass-bg-elevated: rgba(13, 20, 32, 0.76);
+  --glass-bg-subtle: rgba(22, 30, 45, 0.54);
+  --glass-border: rgba(255, 255, 255, 0.11);
+  --glass-border-outer: rgba(255, 255, 255, 0.08);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --glass-blur: blur(22px) saturate(170%);
+  --glass-blur-sm: blur(14px) saturate(150%);
+}
+
+/* Subtle ambient depth behind frosted glass using existing sage & slate hues */
+.app-shell {
+  background-color: var(--page);
+  background-image:
+    radial-gradient(900px 520px at 14% 6%, rgba(74, 118, 94, 0.10), transparent 62%),
+    radial-gradient(760px 480px at 88% 12%, rgba(104, 138, 165, 0.08), transparent 60%),
+    radial-gradient(680px 520px at 65% 88%, rgba(74, 118, 94, 0.07), transparent 62%);
+  background-attachment: fixed;
+}
+
+:root[data-theme='dark'] .app-shell {
+  background-image:
+    radial-gradient(920px 540px at 16% 8%, rgba(34, 197, 94, 0.09), transparent 62%),
+    radial-gradient(780px 500px at 88% 10%, rgba(59, 130, 246, 0.07), transparent 60%),
+    radial-gradient(700px 540px at 62% 90%, rgba(34, 197, 94, 0.05), transparent 64%);
+}
+
+/* Shell surfaces: Sidebar, Topbar, Mobile bottom dock */
+.sidebar {
+  background: var(--glass-bg-elevated);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border-right: 1px solid var(--glass-border-outer);
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.06);
+}
+
+.topbar {
+  background: var(--glass-bg-elevated);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border-bottom: 1px solid var(--glass-border-outer);
+  box-shadow: var(--glass-highlight);
+}
+
+.mobile-bottom-nav {
+  background: var(--glass-bg-elevated);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border-top: 1px solid var(--glass-border-outer);
+  box-shadow: var(--glass-highlight), 0 -10px 30px rgba(0, 0, 0, 0.08);
+}
+:root[data-theme='dark'] .mobile-bottom-nav {
+  box-shadow: var(--glass-highlight), 0 -12px 32px rgba(0, 0, 0, 0.35);
+}
+
+/* Primary glass cards & panels */
+.content-card,
+.stat-card,
+.daily-plan-card,
+.note-card,
+.formula-card,
+.mistake-card,
+.revision-card,
+.resource-card,
+.question-card,
+.subject-list-card,
+.filters-card,
+.paper-library,
+.planner-controls,
+.week-plan-card,
+.settings-form,
+.tutor-conversation,
+.study-chart-card,
+.weak-topics-card,
+.subject-analytics,
+.offline-card,
+.exam-chip {
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur-sm);
+  -webkit-backdrop-filter: var(--glass-blur-sm);
+  border-color: var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--shadow-xs);
+}
+
+:root[data-theme='dark'] .content-card,
+:root[data-theme='dark'] .stat-card,
+:root[data-theme='dark'] .daily-plan-card,
+:root[data-theme='dark'] .note-card,
+:root[data-theme='dark'] .formula-card,
+:root[data-theme='dark'] .mistake-card,
+:root[data-theme='dark'] .revision-card,
+:root[data-theme='dark'] .resource-card,
+:root[data-theme='dark'] .question-card,
+:root[data-theme='dark'] .subject-list-card,
+:root[data-theme='dark'] .filters-card,
+:root[data-theme='dark'] .paper-library,
+:root[data-theme='dark'] .planner-controls,
+:root[data-theme='dark'] .week-plan-card,
+:root[data-theme='dark'] .settings-form,
+:root[data-theme='dark'] .tutor-conversation,
+:root[data-theme='dark'] .study-chart-card,
+:root[data-theme='dark'] .weak-topics-card,
+:root[data-theme='dark'] .subject-analytics,
+:root[data-theme='dark'] .offline-card,
+:root[data-theme='dark'] .exam-chip {
+  border-color: var(--glass-border);
+}
+
+.stat-card:hover,
+.daily-plan-card:hover,
+.note-card:hover,
+.formula-card:hover,
+.resource-card:hover,
+.test-subject:hover {
+  border-color: color-mix(in srgb, var(--green) 36%, var(--glass-border));
+  box-shadow: var(--glass-highlight), var(--shadow-sm);
+}
+
+/* Inner glass tiles */
+.test-subject,
+.rank-option,
+.chapter-card,
+.topic-row,
+.note-concept,
+.note-formula-row,
+.note-question,
+.result-question-review,
+.subject-list-row {
+  background: var(--glass-bg-subtle);
+  border-color: var(--glass-border-outer);
+}
+:root[data-theme='dark'] .test-subject,
+:root[data-theme='dark'] .rank-option,
+:root[data-theme='dark'] .chapter-card,
+:root[data-theme='dark'] .topic-row,
+:root[data-theme='dark'] .note-concept,
+:root[data-theme='dark'] .note-formula-row,
+:root[data-theme='dark'] .note-question,
+:root[data-theme='dark'] .result-question-review,
+:root[data-theme='dark'] .subject-list-row {
+  border-color: rgba(255, 255, 255, 0.07);
+}
+
+/* Liquid Glass Segmented Tabs & Nav Capsules */
+.hub-tabs {
+  border-radius: 14px;
+  padding: 5px;
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur-sm);
+  -webkit-backdrop-filter: var(--glass-blur-sm);
+  border-color: var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--shadow-xs);
+}
+
+.hub-tab {
+  border-radius: 10px;
+}
+
+.hub-tab.active {
+  background: color-mix(in srgb, var(--green-soft) 82%, transparent);
+  border-color: color-mix(in srgb, var(--green) 28%, var(--glass-border));
+  box-shadow: var(--glass-highlight);
+}
+
+.side-nav-item {
+  border-radius: 10px;
+}
+
+.side-nav-item.active {
+  background: color-mix(in srgb, var(--green-soft) 82%, transparent);
+  box-shadow: var(--glass-highlight), inset 0 0 0 1px color-mix(in srgb, var(--green) 24%, transparent);
+}
+
+/* Hero Banner & Smoked Liquid Glass Activity Card */
+.hero-banner {
+  background: linear-gradient(135deg, rgba(52, 78, 62, 0.96), rgba(43, 66, 52, 0.92));
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), var(--shadow-sm);
+}
+
+.hero-activity {
+  background: rgba(247, 248, 243, 0.84);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 12px 28px rgba(0, 0, 0, 0.12);
+}
+
+:root[data-theme='dark'] .hero-activity {
+  background: rgba(11, 15, 25, 0.56);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 12px 30px rgba(0, 0, 0, 0.28);
+}
+
+.video-strip {
+  background: color-mix(in srgb, var(--green-soft) 72%, var(--glass-bg));
+  backdrop-filter: var(--glass-blur-sm);
+  -webkit-backdrop-filter: var(--glass-blur-sm);
+  border-color: var(--glass-border);
+  box-shadow: var(--glass-highlight);
+}
+
+/* Glass Controls: Search Pill, Account Pill, Buttons */
+.global-search,
+.account-button,
+.button-outline,
+.offline-status,
+.free-badge,
+.plan-live {
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur-sm);
+  -webkit-backdrop-filter: var(--glass-blur-sm);
+  border-color: var(--glass-border-outer);
+  box-shadow: var(--glass-highlight);
+}
+:root[data-theme='dark'] .global-search,
+:root[data-theme='dark'] .account-button,
+:root[data-theme='dark'] .button-outline,
+:root[data-theme='dark'] .offline-status,
+:root[data-theme='dark'] .free-badge,
+:root[data-theme='dark'] .plan-live {
+  border-color: var(--glass-border);
+}
+
+.button-primary {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 4px 14px rgba(52, 93, 70, 0.22);
+}
+
+.hero-banner .button-primary {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), 0 6px 18px rgba(0, 0, 0, 0.16);
+}
+
+.icon-action:hover {
+  background: var(--glass-bg);
+  border-color: var(--glass-border-outer);
+  box-shadow: var(--glass-highlight);
+}
+
+/* Floating Modals, Popovers, Toasts */
+.modal-backdrop {
+  background: rgba(11, 15, 25, 0.44);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.modal,
+.search-results-popover,
+.notifications-popover,
+.toast,
+.confirm-overlay > div {
+  background: var(--glass-bg-elevated);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border-color: var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--shadow-md);
+}
+
+.modal-footer {
+  background: transparent;
+}
+
+.pdf-toolbar {
+  background: var(--glass-bg-elevated);
+  backdrop-filter: var(--glass-blur-sm);
+  -webkit-backdrop-filter: var(--glass-blur-sm);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .sidebar,
+  .topbar,
+  .mobile-bottom-nav,
+  .content-card,
+  .stat-card,
+  .daily-plan-card,
+  .note-card,
+  .formula-card,
+  .mistake-card,
+  .revision-card,
+  .resource-card,
+  .question-card,
+  .subject-list-card,
+  .filters-card,
+  .paper-library,
+  .planner-controls,
+  .week-plan-card,
+  .settings-form,
+  .tutor-conversation,
+  .study-chart-card,
+  .weak-topics-card,
+  .subject-analytics,
+  .hub-tabs,
+  .modal,
+  .search-results-popover,
+  .notifications-popover,
+  .toast {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: var(--surface);
   }
 }
