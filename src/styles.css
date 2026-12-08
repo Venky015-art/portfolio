@@ -2022,3 +2022,126 @@ textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--green);
     background: var(--surface);
   }
 }
+
+
+/* Smooth Liquid Glass view, tab, and interactive transitions */
+@keyframes viewStageIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes tabStageIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.995);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes popoverIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.view-stage {
+  animation: viewStageIn .3s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: opacity, transform;
+}
+
+.tab-stage {
+  animation: tabStageIn .24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: opacity, transform;
+}
+
+.search-results-popover,
+.notifications-popover {
+  transform-origin: top center;
+  animation: popoverIn .2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.hub-tab,
+.side-nav-item,
+.filter-chip,
+.mobile-bottom-nav button,
+.button,
+.icon-action,
+.account-button,
+.subject-list-row,
+.topic-row,
+.test-subject,
+.rank-option,
+.note-card,
+.stat-card,
+.daily-plan-card,
+.formula-card,
+.resource-card,
+.notification-item,
+.search-result-row {
+  transition:
+    transform .22s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color .22s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color .22s cubic-bezier(0.22, 1, 0.36, 1),
+    color .22s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow .24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hub-tab:active,
+.side-nav-item:active,
+.filter-chip:active,
+.mobile-bottom-nav button:active,
+.test-subject:active,
+.rank-option:active,
+.subject-list-row:active {
+  transform: scale(0.985);
+}
+
+.note-card:hover,
+.stat-card:hover,
+.formula-card:hover,
+.resource-card:hover {
+  transform: translateY(-2px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .view-stage,
+  .tab-stage,
+  .search-results-popover,
+  .notifications-popover {
+    animation: none;
+  }
+  .hub-tab,
+  .side-nav-item,
+  .filter-chip,
+  .mobile-bottom-nav button,
+  .button,
+  .icon-action,
+  .account-button,
+  .subject-list-row,
+  .topic-row,
+  .test-subject,
+  .rank-option,
+  .note-card,
+  .stat-card,
+  .daily-plan-card,
+  .formula-card,
+  .resource-card,
+  .notification-item,
+  .search-result-row {
+    transition: none;
+  }
+}

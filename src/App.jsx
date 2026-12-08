@@ -744,34 +744,42 @@ function App() {
 
         <div className="page-content">
           <ErrorBoundary resetKey={activeErrorKey} onResetHome={() => navigate('home')}>
-            {view === 'home' && <HomeView saved={saved} saveLabel={syncLabel} onNavigate={navigate} onStudy={startStudying} onSubject={openSubject} onNotice={setNotice} onDailyAnswer={(answer) => setSaved((current) => ({ ...current, answeredQuestions: [...current.answeredQuestions.filter((item) => item.id !== answer.id), answer] }))} onDailyTargetToggle={toggleDailyTarget} />}
-            {view === 'learn' && (
-              <>
-                <HubTabs label="Learn tools" tabs={learnTabs} active={learnTab} onChange={setLearnTab} />
-                {learnTab === 'syllabus' && <SyllabusView saved={saved} subject={subject} onSelect={setSelectedSubject} onComplete={markSubjectComplete} onStudy={startStudying} onTopicComplete={markTopicComplete} />}
-                {learnTab === 'notes' && <NotesView saved={saved} subject={subject} onSelect={setSelectedSubject} onRead={(kind) => setModal({ type: 'note', subject, kind })} onOffline={toggleOffline} onBookmark={toggleBookmark} />}
-                {learnTab === 'formulas' && <FormulaBook saved={saved} onBookmark={(item) => toggleBookmark(item.id, item)} onRevised={(item) => { setSaved((current) => ({ ...current, revisedFormulas: current.revisedFormulas.includes(item.id) ? current.revisedFormulas : [...current.revisedFormulas, item.id] })); addRevisionCard('formula', item.id, item.label, item.subjectId, item.topic); }} />}
-                {learnTab === 'resources' && <ResourcesView onPlay={(video) => setModal({ type: 'video', video })} />}
-              </>
-            )}
-            {view === 'practice' && (
-              <>
-                <HubTabs label="Practice tools" tabs={practiceTabs} active={practiceTab} onChange={setPracticeTab} />
-                {practiceTab === 'tests' && <TestsView saved={saved} onStart={startTest} onReview={(result) => setModal({ type: 'result', result })} />}
-                {practiceTab === 'pyq' && <PyqView saved={saved} initialQuery={query} onBookmark={toggleBookmark} onTest={startTest} />}
-                {practiceTab === 'mistakes' && <MistakeNotebook saved={saved} onResolve={setMistakeResolved} onNote={saveMistakeNote} onReattempt={reattemptMistake} onSchedule={(item) => addRevisionCard('mistake', item.id, item.question, item.subjectId, item.topic)} />}
-              </>
-            )}
-            {view === 'tutor' && <TutorView saved={saved} accountEmail={session?.user?.email} cloudConfigured={supabaseConfigured} onSaveMessages={(tutorMessages) => setSaved((current) => ({ ...current, tutorMessages }))} />}
-            {view === 'plan' && (
-              <>
-                <HubTabs label="Plan and progress tools" tabs={planTabs} active={planTab} onChange={setPlanTab} />
-                {planTab === 'progress' && <ProgressView saved={saved} onNavigate={navigate} onSubject={(id) => openSubject(id, 'syllabus')} />}
-                {planTab === 'planner' && <PlannerView saved={saved} onTarget={setTarget} onDailyGoal={setDailyGoal} onNavigate={navigate} onSubject={(id) => openSubject(id, 'syllabus')} />}
-                {planTab === 'revision' && <RevisionPlanner saved={saved} onReview={reviewRevisionCard} onAddTopic={() => { const subjectWithTopic = subjects.find((item) => item.topics.some((topic) => saved.completedSubjects.includes(item.id) || saved.completedTopics.includes(`${item.id}:${topic}`))); if (subjectWithTopic) { const topic = subjectWithTopic.topics.find((item) => saved.completedSubjects.includes(subjectWithTopic.id) || saved.completedTopics.includes(`${subjectWithTopic.id}:${item}`)); addRevisionCard('topic', `${subjectWithTopic.id}:${topic}`, topic, subjectWithTopic.id, topic); } else setNotice('Mark a syllabus topic complete before scheduling it.'); }} onScheduleMistake={() => { const mistake = saved.mistakes.find((item) => !item.resolved); if (mistake) addRevisionCard('mistake', mistake.id, mistake.question, mistake.subjectId, mistake.topic); else setNotice('No unresolved mistakes to schedule yet.'); }} />}
-              </>
-            )}
-            {view === 'settings' && <SettingsView saved={saved} dark={dark} accountEmail={session?.user?.email} cloudConfigured={supabaseConfigured} onTheme={() => setDark((value) => !value)} onSave={(profile) => { setSaved((current) => ({ ...current, profile, dailyGoal: profile.preferredHours })); setNotice(session ? 'Preferences saved and syncing to your account.' : 'Preferences saved on this device.'); }} />}
+            <div key={view} className="view-stage">
+              {view === 'home' && <HomeView saved={saved} saveLabel={syncLabel} onNavigate={navigate} onStudy={startStudying} onSubject={openSubject} onNotice={setNotice} onDailyAnswer={(answer) => setSaved((current) => ({ ...current, answeredQuestions: [...current.answeredQuestions.filter((item) => item.id !== answer.id), answer] }))} onDailyTargetToggle={toggleDailyTarget} />}
+              {view === 'learn' && (
+                <>
+                  <HubTabs label="Learn tools" tabs={learnTabs} active={learnTab} onChange={setLearnTab} />
+                  <div key={learnTab} className="tab-stage">
+                    {learnTab === 'syllabus' && <SyllabusView saved={saved} subject={subject} onSelect={setSelectedSubject} onComplete={markSubjectComplete} onStudy={startStudying} onTopicComplete={markTopicComplete} />}
+                    {learnTab === 'notes' && <NotesView saved={saved} subject={subject} onSelect={setSelectedSubject} onRead={(kind) => setModal({ type: 'note', subject, kind })} onOffline={toggleOffline} onBookmark={toggleBookmark} />}
+                    {learnTab === 'formulas' && <FormulaBook saved={saved} onBookmark={(item) => toggleBookmark(item.id, item)} onRevised={(item) => { setSaved((current) => ({ ...current, revisedFormulas: current.revisedFormulas.includes(item.id) ? current.revisedFormulas : [...current.revisedFormulas, item.id] })); addRevisionCard('formula', item.id, item.label, item.subjectId, item.topic); }} />}
+                    {learnTab === 'resources' && <ResourcesView onPlay={(video) => setModal({ type: 'video', video })} />}
+                  </div>
+                </>
+              )}
+              {view === 'practice' && (
+                <>
+                  <HubTabs label="Practice tools" tabs={practiceTabs} active={practiceTab} onChange={setPracticeTab} />
+                  <div key={practiceTab} className="tab-stage">
+                    {practiceTab === 'tests' && <TestsView saved={saved} onStart={startTest} onReview={(result) => setModal({ type: 'result', result })} />}
+                    {practiceTab === 'pyq' && <PyqView saved={saved} initialQuery={query} onBookmark={toggleBookmark} onTest={startTest} />}
+                    {practiceTab === 'mistakes' && <MistakeNotebook saved={saved} onResolve={setMistakeResolved} onNote={saveMistakeNote} onReattempt={reattemptMistake} onSchedule={(item) => addRevisionCard('mistake', item.id, item.question, item.subjectId, item.topic)} />}
+                  </div>
+                </>
+              )}
+              {view === 'tutor' && <TutorView saved={saved} accountEmail={session?.user?.email} cloudConfigured={supabaseConfigured} onSaveMessages={(tutorMessages) => setSaved((current) => ({ ...current, tutorMessages }))} />}
+              {view === 'plan' && (
+                <>
+                  <HubTabs label="Plan and progress tools" tabs={planTabs} active={planTab} onChange={setPlanTab} />
+                  <div key={planTab} className="tab-stage">
+                    {planTab === 'progress' && <ProgressView saved={saved} onNavigate={navigate} onSubject={(id) => openSubject(id, 'syllabus')} />}
+                    {planTab === 'planner' && <PlannerView saved={saved} onTarget={setTarget} onDailyGoal={setDailyGoal} onNavigate={navigate} onSubject={(id) => openSubject(id, 'syllabus')} />}
+                    {planTab === 'revision' && <RevisionPlanner saved={saved} onReview={reviewRevisionCard} onAddTopic={() => { const subjectWithTopic = subjects.find((item) => item.topics.some((topic) => saved.completedSubjects.includes(item.id) || saved.completedTopics.includes(`${item.id}:${topic}`))); if (subjectWithTopic) { const topic = subjectWithTopic.topics.find((item) => saved.completedSubjects.includes(subjectWithTopic.id) || saved.completedTopics.includes(`${subjectWithTopic.id}:${item}`)); addRevisionCard('topic', `${subjectWithTopic.id}:${topic}`, topic, subjectWithTopic.id, topic); } else setNotice('Mark a syllabus topic complete before scheduling it.'); }} onScheduleMistake={() => { const mistake = saved.mistakes.find((item) => !item.resolved); if (mistake) addRevisionCard('mistake', mistake.id, mistake.question, mistake.subjectId, mistake.topic); else setNotice('No unresolved mistakes to schedule yet.'); }} />}
+                  </div>
+                </>
+              )}
+              {view === 'settings' && <SettingsView saved={saved} dark={dark} accountEmail={session?.user?.email} cloudConfigured={supabaseConfigured} onTheme={() => setDark((value) => !value)} onSave={(profile) => { setSaved((current) => ({ ...current, profile, dailyGoal: profile.preferredHours })); setNotice(session ? 'Preferences saved and syncing to your account.' : 'Preferences saved on this device.'); }} />}
+            </div>
           </ErrorBoundary>
         </div>
         <footer className="app-footer"><span>Made for focused, free GATE ECE prep.</span><a href={officialLinks.syllabus} target="_blank" rel="noreferrer">Official GATE 2027 source <Icon name="external" size={13} /></a></footer>
