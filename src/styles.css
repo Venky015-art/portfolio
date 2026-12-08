@@ -2345,3 +2345,165 @@ textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--green);
     animation: none;
   }
 }
+
+
+/* Motion.dev (motion/react) layoutId pills, split-text mask, and animated accordions */
+.split-mask {
+  display: block;
+  overflow: hidden;
+}
+.split-mask-inner {
+  display: inline-block;
+}
+
+.hub-tab,
+.side-nav-item,
+.mobile-bottom-nav button,
+.auth-segmented button {
+  position: relative;
+}
+.hub-tab > :not(.hub-tab-pill),
+.side-nav-item > :not(.side-nav-pill),
+.mobile-bottom-nav button > :not(.mobile-nav-pill),
+.auth-segmented button > :not(.auth-segmented-thumb) {
+  position: relative;
+  z-index: 1;
+}
+.hub-tab.active {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+.hub-tab-pill {
+  position: absolute;
+  inset: 0;
+  z-index: 0 !important;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--green) 28%, var(--glass-border));
+  background: color-mix(in srgb, var(--green-soft) 82%, transparent);
+  box-shadow: var(--glass-highlight);
+}
+
+.side-nav-item.active {
+  background: transparent;
+  box-shadow: none;
+}
+.side-nav-item.active::before {
+  content: none;
+}
+.side-nav-pill {
+  position: absolute;
+  inset: 0;
+  z-index: 0 !important;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--green-soft) 82%, transparent);
+  box-shadow: var(--glass-highlight), inset 0 0 0 1px color-mix(in srgb, var(--green) 24%, transparent);
+}
+.side-nav-pill::before {
+  content: '';
+  position: absolute;
+  inset: 8px auto 8px 0;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--green);
+}
+
+.mobile-bottom-nav button.active::before {
+  content: none;
+}
+.mobile-nav-pill {
+  position: absolute;
+  top: 0;
+  left: calc(50% - 12px);
+  width: 24px;
+  height: 2px;
+  border-radius: 0 0 2px 2px;
+  background: var(--green);
+  z-index: 0 !important;
+}
+
+/* Override static thumb offset now that layoutId moves the pill directly */
+.auth-segmented.is-signup .auth-segmented-thumb {
+  transform: none;
+}
+.auth-segmented button {
+  position: relative;
+}
+.auth-segmented-thumb {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  z-index: 0 !important;
+}
+
+/* Animated accordion (PYQ solutions, Mistake explanations, Note recall) */
+.motion-accordion {
+  margin-top: 9px;
+}
+.motion-accordion-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  color: var(--green);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+}
+.motion-accordion-summary {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  flex: 1;
+}
+.motion-accordion-chevron {
+  flex: 0 0 auto;
+  color: var(--green);
+  font: 500 15px 'DM Mono', monospace;
+  line-height: 1;
+}
+.motion-accordion-panel {
+  overflow: hidden;
+}
+.motion-accordion-body {
+  padding: 8px 10px;
+  margin-top: 4px;
+  border-left: 2px solid color-mix(in srgb, var(--green) 55%, transparent);
+  border-radius: 0 6px 6px 0;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.motion-accordion-body p {
+  margin: 0;
+}
+.note-question.motion-accordion {
+  margin-top: 0;
+  padding: 4px 12px;
+}
+.note-question .motion-accordion-trigger {
+  padding: 10px 0;
+  color: var(--ink);
+  font-weight: 500;
+}
+.note-q-num {
+  color: var(--green);
+  font: 500 12px 'DM Mono', monospace;
+}
+
+.test-question-stage {
+  display: flex;
+  flex-direction: column;
+}
+
+.app-footer a {
+  transition: color .2s ease, transform .2s ease;
+}
+.app-footer a:hover {
+  transform: translateX(2px);
+}
