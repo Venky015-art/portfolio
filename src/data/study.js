@@ -21,6 +21,11 @@ export function pyqPdfUrl(year, paperSet = '') {
   return `https://pdf.questions.examgoal.com/download/paper/gate/gate-ece/${slug}/en.pdf`;
 }
 
+export function pyqInlinePdfUrl(year, paperSet = 'Main paper') {
+  const params = new URLSearchParams({ year: String(year), set: paperSet || 'Main paper' });
+  return `/api/pyq-pdf?${params.toString()}`;
+}
+
 export function pyqPaperSets(year) {
   return paperSets[year] || ['Main paper'];
 }

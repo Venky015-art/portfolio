@@ -5,6 +5,9 @@
   "functions": {
     "api/tutor.ts": {
       "maxDuration": 60
+    },
+    "api/pyq-pdf.ts": {
+      "maxDuration": 30
     }
   }
 }

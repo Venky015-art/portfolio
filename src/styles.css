@@ -1601,3 +1601,105 @@ textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--green);
     right: 12px;
   }
 }
+
+/* In-browser PDF.js canvas viewer */
+.pdf-viewer-shell {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 0 0 10px 10px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.pdf-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.pdf-nav-group,
+.pdf-tools-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.pdf-btn {
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 12px;
+  border-radius: 7px;
+}
+.pdf-page-status,
+.pdf-zoom-label {
+  color: var(--muted);
+  font: 500 12px 'DM Mono', monospace;
+  padding: 0 4px;
+  white-space: nowrap;
+}
+.pdf-canvas-viewport {
+  height: min(72vh, 680px);
+  min-height: 400px;
+  overflow: auto;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 12px;
+  background: var(--surface-3);
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+.pdf-canvas-viewport::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.pdf-canvas-viewport::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--line-strong);
+}
+.pdf-canvas {
+  display: block;
+  border-radius: 6px;
+  background: #ffffff;
+  box-shadow: var(--shadow-sm);
+}
+.pdf-state-message {
+  margin: auto;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+.pdf-expanded-backdrop {
+  padding: 12px;
+}
+.pdf-expanded-modal {
+  width: min(1080px, 100%);
+  height: min(92vh, 920px);
+  max-height: none;
+}
+.pdf-expanded-modal .pdf-viewer-shell {
+  flex: 1;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+}
+.pdf-expanded-modal .pdf-canvas-viewport {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+@media (max-width: 760px) {
+  .pdf-canvas-viewport {
+    height: 60vh;
+    min-height: 320px;
+    padding: 8px;
+  }
+}
