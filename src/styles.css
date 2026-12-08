@@ -2507,3 +2507,22 @@ textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--green);
 .app-footer a:hover {
   transform: translateX(2px);
 }
+
+.hero-activity-status.is-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--green) 26%, transparent);
+  background: color-mix(in srgb, var(--green-soft) 72%, transparent);
+  color: var(--green);
+  font: 500 12px/1 'DM Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+.hero-activity-status.is-live .live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--green);
+}

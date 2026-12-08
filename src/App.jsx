@@ -13,6 +13,7 @@ const PdfViewer = lazy(() => import('./components/PdfViewer').then((module) => (
 import { chapters } from './data/curriculum';
 import { getSupabaseClient, supabaseConfigured } from './lib/supabase';
 import { resolveInitialProgress } from './lib/progressSync';
+import { dayKey, formatElapsedTimer, getWeekStudyMinutes, recordAutoStudyMinutes } from './lib/studyTime';
 
 const NAV_GROUPS = [
   {
@@ -64,10 +65,6 @@ function normalizeSavedState(state) {
   return { ...INITIAL_STATE, ...state };
 }
 
-function dayKey(date) {
-  return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
-}
-
 function getStudyStreak(sessions = []) {
   const studiedDays = new Set(sessions.map((session) => session.date));
   const cursor = new Date();
@@ -75,20 +72,6 @@ function getStudyStreak(sessions = []) {
   let streak = 0;
   while (studiedDays.has(dayKey(cursor))) { streak += 1; cursor.setDate(cursor.getDate()-1); }
   return streak;
-}
-
-function getWeekStudyMinutes(sessions = []) {
-  const now = new Date();
-  const monday = new Date(now.getFullYear(),now.getMonth(),now.getDate());
-  monday.setDate(monday.getDate()-((monday.getDay()+6)%7));
-  const totals = Array(7).fill(0);
-  sessions.forEach((session) => {
-    const [year,month,date] = session.date.split('-').map(Number);
-    const studiedAt = new Date(year,month-1,date);
-    const offset = Math.round((studiedAt-monday)/86400000);
-    if (offset>=0 && offset<7) totals[offset] += session.minutes;
-  });
-  return totals;
 }
 
 function getSubjectProgress(subject, saved) {
@@ -204,11 +187,16 @@ function App() {
   const [syncError, setSyncError] = useState('');
   const [lastSyncedRevision, setLastSyncedRevision] = useState(0);
   const [syncRetry, setSyncRetry] = useState(0);
+  const [activeSessionSeconds, setActiveSessionSeconds] = useState(0);
+  const [manualTimerRunning, setManualTimerRunning] = useState(false);
   const searchRef = useRef(null);
   const searchBoxRef = useRef(null);
   const notificationsRef = useRef(null);
   const revisionRef = useRef(revision);
   revisionRef.current = revision;
+  const autoTimerStartRef = useRef(null);
+  const pendingAutoMsRef = useRef(0);
+  const sessionActiveMsRef = useRef(0);
 
   useEffect(() => {
     if (!supabaseConfigured) {
@@ -357,6 +345,79 @@ function App() {
     window.addEventListener('online', retrySync);
     return () => window.removeEventListener('online', retrySync);
   }, []);
+
+  const autoTimerActive = Boolean(userId && cloudUserId === userId && storageReady && !manualTimerRunning);
+
+  useEffect(() => {
+    pendingAutoMsRef.current = 0;
+    sessionActiveMsRef.current = 0;
+    autoTimerStartRef.current = null;
+    setActiveSessionSeconds(0);
+  }, [userId]);
+
+  useEffect(() => {
+    if (!autoTimerActive) {
+      if (autoTimerStartRef.current !== null) {
+        const delta = Math.max(0, Date.now() - autoTimerStartRef.current);
+        pendingAutoMsRef.current += delta;
+        sessionActiveMsRef.current += delta;
+        autoTimerStartRef.current = null;
+      }
+      const flushMinutes = Math.floor(pendingAutoMsRef.current / 60000);
+      if (flushMinutes > 0) {
+        pendingAutoMsRef.current -= flushMinutes * 60000;
+        setSaved((current) => recordAutoStudyMinutes(current, flushMinutes, dayKey(new Date())));
+      }
+      setActiveSessionSeconds(Math.floor(sessionActiveMsRef.current / 1000));
+      return undefined;
+    }
+
+    const syncElapsed = () => {
+      const now = Date.now();
+      if (autoTimerStartRef.current !== null) {
+        const delta = Math.max(0, now - autoTimerStartRef.current);
+        pendingAutoMsRef.current += delta;
+        sessionActiveMsRef.current += delta;
+        autoTimerStartRef.current = document.visibilityState === 'visible' ? now : null;
+      }
+      const wholeMinutes = Math.floor(pendingAutoMsRef.current / 60000);
+      if (wholeMinutes > 0) {
+        pendingAutoMsRef.current -= wholeMinutes * 60000;
+        setSaved((current) => recordAutoStudyMinutes(current, wholeMinutes, dayKey(new Date())));
+      }
+      setActiveSessionSeconds(Math.floor(sessionActiveMsRef.current / 1000));
+    };
+
+    if (document.visibilityState === 'visible') {
+      autoTimerStartRef.current = Date.now();
+    }
+
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        if (autoTimerStartRef.current === null) autoTimerStartRef.current = Date.now();
+        syncElapsed();
+      }
+    }, 1000);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        syncElapsed();
+        autoTimerStartRef.current = null;
+      } else {
+        autoTimerStartRef.current = Date.now();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', syncElapsed);
+    return () => {
+      syncElapsed();
+      autoTimerStartRef.current = null;
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', syncElapsed);
+    };
+  }, [autoTimerActive, setSaved]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
@@ -600,11 +661,26 @@ function App() {
   const signOut = async () => {
     if (!supabaseClient || !userId) return;
     let localChangesCouldNotSync = false;
-    if (cloudUserId === userId && revision > lastSyncedRevision) {
+    let progressToSave = saved;
+    let shouldFlushProgress = cloudUserId === userId && revision > lastSyncedRevision;
+    if (autoTimerStartRef.current !== null) {
+      const delta = Math.max(0, Date.now() - autoTimerStartRef.current);
+      pendingAutoMsRef.current += delta;
+      sessionActiveMsRef.current += delta;
+      autoTimerStartRef.current = null;
+    }
+    const pendingMinutes = Math.floor(pendingAutoMsRef.current / 60000);
+    if (pendingMinutes > 0) {
+      pendingAutoMsRef.current -= pendingMinutes * 60000;
+      progressToSave = recordAutoStudyMinutes(progressToSave, pendingMinutes, dayKey(new Date()));
+      setSaved(progressToSave);
+      shouldFlushProgress = true;
+    }
+    if (shouldFlushProgress) {
       try {
         const { error: saveError } = await supabaseClient.from('study_progress').upsert({
           user_id: userId,
-          progress: saved,
+          progress: progressToSave,
           updated_at: savedUpdatedAt || new Date().toISOString(),
         }, { onConflict: 'user_id' });
         if (saveError) throw saveError;
@@ -748,7 +824,7 @@ function App() {
         <div className="page-content">
           <ErrorBoundary resetKey={activeErrorKey} onResetHome={() => navigate('home')}>
             <div key={view} className="view-stage">
-              {view === 'home' && <HomeView saved={saved} saveLabel={syncLabel} loadingStats={syncStatus === 'loading'} onNavigate={navigate} onStudy={startStudying} onSubject={openSubject} onNotice={setNotice} onDailyAnswer={(answer) => setSaved((current) => ({ ...current, answeredQuestions: [...current.answeredQuestions.filter((item) => item.id !== answer.id), answer] }))} onDailyTargetToggle={toggleDailyTarget} />}
+              {view === 'home' && <HomeView saved={saved} saveLabel={syncLabel} loadingStats={syncStatus === 'loading'} autoTimerActive={autoTimerActive} activeSessionSeconds={activeSessionSeconds} onNavigate={navigate} onStudy={startStudying} onSubject={openSubject} onNotice={setNotice} onDailyAnswer={(answer) => setSaved((current) => ({ ...current, answeredQuestions: [...current.answeredQuestions.filter((item) => item.id !== answer.id), answer] }))} onDailyTargetToggle={toggleDailyTarget} />}
               {view === 'learn' && (
                 <>
                   <HubTabs label="Learn tools" tabs={learnTabs} active={learnTab} onChange={setLearnTab} />
@@ -794,7 +870,7 @@ function App() {
         ><span>Made for focused, free GATE ECE prep.</span><a href={officialLinks.syllabus} target="_blank" rel="noreferrer">Official GATE 2027 source <Icon name="external" size={13} /></a></motion.footer>
       </main>
       <MobileNav view={view} onNavigate={navigate} />
-      <AnimatePresence>{modal && <Modal modal={modal} saved={saved} session={session} cloudConfigured={supabaseConfigured} syncStatus={syncStatus} syncError={syncError} onClose={() => setModal(null)} onSignIn={signIn} onSignUp={signUp} onResetPassword={resetPassword} onSignOut={signOut} onRetrySync={retrySync} onStudyDone={(minutes) => { setSaved((current) => ({ ...current, studiedMinutes: current.studiedMinutes + minutes, studySessions: [...current.studySessions, { date: dayKey(new Date()), minutes, subjectId: modal.subjectId, topic: modal.topic }] })); setNotice(`${minutes} focused minutes added to your progress.`); setModal(null); }} onTestDone={finishTest} onNextTest={(test) => setModal({ type: 'test', test })} />}</AnimatePresence>
+      <AnimatePresence>{modal && <Modal modal={modal} saved={saved} session={session} cloudConfigured={supabaseConfigured} syncStatus={syncStatus} syncError={syncError} onClose={() => setModal(null)} onSignIn={signIn} onSignUp={signUp} onResetPassword={resetPassword} onSignOut={signOut} onRetrySync={retrySync} onManualTimerChange={setManualTimerRunning} onStudyDone={(minutes) => { setSaved((current) => ({ ...current, studiedMinutes: current.studiedMinutes + minutes, studySessions: [...current.studySessions, { date: dayKey(new Date()), minutes, subjectId: modal.subjectId, topic: modal.topic }] })); setNotice(`${minutes} focused minutes added to your progress.`); setModal(null); }} onTestDone={finishTest} onNextTest={(test) => setModal({ type: 'test', test })} />}</AnimatePresence>
       <AnimatePresence>{notice && <motion.div className="toast" role="status" initial={{ opacity: 0, y: 10, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 8, scale: 0.97 }} transition={{ duration: 0.22, ease: EASE_OUT_EXPO }}><span className="toast-dot" />{notice}<button onClick={() => setNotice('')} aria-label="Dismiss"><Icon name="close" size={15} /></button></motion.div>}</AnimatePresence>
     </div>
     </MotionConfig>
@@ -854,7 +930,7 @@ function PageHeading({ eyebrow, title, copy, action }) {
   return <div className="page-heading"><div><Eyebrow as="p">{eyebrow}</Eyebrow><h1>{title}</h1>{copy && <p className="heading-copy">{copy}</p>}</div>{action}</div>;
 }
 
-function HomeView({ saved, saveLabel, loadingStats = false, onNavigate, onStudy, onSubject, onNotice, onDailyAnswer, onDailyTargetToggle }) {
+function HomeView({ saved, saveLabel, loadingStats = false, autoTimerActive = false, activeSessionSeconds = 0, onNavigate, onStudy, onSubject, onNotice, onDailyAnswer, onDailyTargetToggle }) {
   const doneCount = subjects.filter((item) => getSubjectProgress(item, saved) === 100).length;
   const streak = getStudyStreak(saved.studySessions);
   const subjectProgress = getOverallProgress(saved);
@@ -897,14 +973,14 @@ function HomeView({ saved, saveLabel, loadingStats = false, onNavigate, onStudy,
         <motion.div className="hero-trust" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.4, delay: 0.34 }}>Free notes <span>·</span> PYQs <span>·</span> Mock tests</motion.div>
       </div>
       <motion.section className="hero-activity" aria-label="Weekly study activity" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.42, delay: 0.16, ease: EASE_OUT_EXPO }}>
-        <div className="hero-activity-heading"><div><span>Study this week</span><strong>{weeklyTotal >= 60 ? `${Math.floor(weeklyTotal / 60)}h ${weeklyTotal % 60}m` : <><AnimatedCounter value={weeklyTotal} suffix=" min" /></>}</strong></div><span className="hero-activity-status">{weeklyTotal ? 'Time logged' : 'No sessions yet'}</span></div>
+        <div className="hero-activity-heading"><div><span>Study this week</span><strong>{weeklyTotal >= 60 ? `${Math.floor(weeklyTotal / 60)}h ${weeklyTotal % 60}m` : <><AnimatedCounter value={weeklyTotal} suffix=" min" /></>}</strong></div>{autoTimerActive ? <span className="hero-activity-status is-live"><i className="live-dot" aria-hidden="true" />Live · {formatElapsedTimer(activeSessionSeconds)}</span> : <span className="hero-activity-status">{weeklyTotal ? 'Time logged' : 'No sessions yet'}</span>}</div>
         <div className="hero-week-chart" role="img" aria-label={`Study time this week: ${weeklyTotal} minutes across seven days`}>
           {weeklyMinutes.map((minutes, index) => {
             const height = minutes ? Math.max(10, Math.round(minutes / busiestDay * 100)) : 0;
             return <div className={`hero-week-day ${index === todayIndex ? 'is-today' : ''}`} key={weekDays[index]} title={`${weekDays[index]}: ${minutes} minutes`}><div className="hero-week-bar"><AnimatedProgressBar percent={height} vertical /></div><span>{weekDays[index]}</span></div>;
           })}
         </div>
-        <p className="hero-activity-caption">{weeklyTotal ? 'From your saved study sessions' : 'Completed study sessions will appear here'}</p>
+        <p className="hero-activity-caption">{autoTimerActive ? 'Counting active signed-in time for this week' : weeklyTotal ? 'From your saved study sessions' : 'Sign in to auto-track weekly study time'}</p>
       </motion.section>
     </section>
 
@@ -1120,11 +1196,11 @@ function DailyQuestion({saved,onNotice,onAnswer}) {
 
 function MobileNav({view,onNavigate}) { return <nav className="mobile-bottom-nav" aria-label="Mobile navigation">{[{id:'home',label:'Home',icon:'grid'},{id:'learn',label:'Learn',icon:'book'},{id:'practice',label:'Practice',icon:'timer'},{id:'plan',label:'Progress',icon:'chart'}].map((item)=>{ const isActive = view === item.id; return <button key={item.id} className={isActive?'active':''} onClick={()=>onNavigate(item.id)}>{isActive && <motion.span className="mobile-nav-pill" layoutId="mobile-nav-pill" transition={SPRING_SNAPPY} aria-hidden="true" />}<Icon name={item.icon} size={18}/><span>{item.label}</span></button>; })}</nav>; }
 
-function Modal({ modal, saved, session, cloudConfigured, syncStatus, syncError, onClose, onSignIn, onSignUp, onResetPassword, onSignOut, onRetrySync, onStudyDone, onTestDone, onNextTest }) {
+function Modal({ modal, saved, session, cloudConfigured, syncStatus, syncError, onClose, onSignIn, onSignUp, onResetPassword, onSignOut, onRetrySync, onManualTimerChange, onStudyDone, onTestDone, onNextTest }) {
   if (modal.type === 'account') return <AccountModal session={session} cloudConfigured={cloudConfigured} syncStatus={syncStatus} syncError={syncError} onClose={onClose} onSignIn={onSignIn} onSignUp={onSignUp} onResetPassword={onResetPassword} onSignOut={onSignOut} onRetrySync={onRetrySync} />;
   if (modal.type==='video') return <VideoModal video={modal.video} onClose={onClose} />;
   if (modal.type==='note') return <PopulatedNoteModal {...modal} saved={saved} onClose={onClose} />;
-  if (modal.type==='study') return <StudyModal subject={subjects.find((item)=>item.id===modal.subjectId)||subjects[0]} topic={modal.topic} onClose={onClose} onDone={onStudyDone}/>;
+  if (modal.type==='study') return <StudyModal subject={subjects.find((item)=>item.id===modal.subjectId)||subjects[0]} topic={modal.topic} onClose={onClose} onDone={onStudyDone} onRunningChange={onManualTimerChange}/>;
   if (modal.type==='test') return <TestModal modal={modal} saved={saved} onClose={onClose} onDone={onTestDone}/>;
   if (modal.type==='result') return <ResultModal result={modal.result} onClose={onClose} onNextTest={onNextTest}/>;
   return null;
@@ -1236,9 +1312,10 @@ function PopulatedNoteModal({subject,kind,saved,onClose}) {
     <div className="note-reader-topics"><span>SYLLABUS TOPICS</span><p>{subject.topics.join(' · ')}</p></div></div><div className="modal-footer"><span className="local-only-label">{saved.offlineNotes.includes(key)?'SAVED ON THIS DEVICE':'READING PREVIEW'}</span><button className="button button-primary" onClick={onClose}>Done revising <Icon name="check" size={14}/></button></div></section></div>;
 }
 
-function StudyModal({subject,topic,onClose,onDone}) {
+function StudyModal({subject,topic,onClose,onDone,onRunningChange}) {
   const [seconds,setSeconds]=useState(25*60);
   const [running,setRunning]=useState(false);
+  useEffect(()=>{onRunningChange?.(running);return()=>onRunningChange?.(false);},[running,onRunningChange]);
   useEffect(()=>{if(!running)return undefined;const timer=window.setInterval(()=>setSeconds((value)=>{if(value<=1){setRunning(false);return 0;}return value-1;}),1000);return()=>window.clearInterval(timer);},[running]);
   const mm=String(Math.floor(seconds/60)).padStart(2,'0');const ss=String(seconds%60).padStart(2,'0');
   const elapsedMinutes=Math.floor((25*60-seconds)/60);
