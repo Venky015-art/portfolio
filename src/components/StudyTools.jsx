@@ -124,33 +124,13 @@ export function SettingsView({ saved, dark, accountEmail, cloudConfigured, onSav
   </>;
 }
 
-const tutorModes=[
-  {id:'beginner',label:'Beginner explanation'},
-  {id:'numerical',label:'Numerical solver'},
-  {id:'pyq',label:'PYQ explanation'},
-  {id:'quiz',label:'Quiz generator'},
-  {id:'revision',label:'Revision assistant'},
-];
-const tutorStarters={
-  beginner:'Explain this topic from the fundamentals.',
-  numerical:'Paste the complete problem and values to solve.',
-  pyq:'Share a GATE question to explain. Do not invent a year or source.',
-  quiz:'Create a short practice quiz for this topic. Clearly label it as AI-generated.',
-  revision:'Create concise revision notes and a short self-check quiz.',
-};
-
 export function TutorView({ saved, onSaveMessages, accountEmail, cloudConfigured }) {
   const [messages,setMessages]=useState(saved.tutorMessages||[]);
-  const [mode,setMode]=useState('beginner');
-  const [subjectId,setSubjectId]=useState(subjects[0].id);
-  const [topic,setTopic]=useState(subjects[0].topics[0]);
   const [prompt,setPrompt]=useState('');
   const [image,setImage]=useState(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   useEffect(() => setMessages(saved.tutorMessages || []), [saved.tutorMessages]);
-  const currentSubject=subjects.find((item)=>item.id===subjectId)||subjects[0];
-  const changeSubject=(id)=>{const next=subjects.find((item)=>item.id===id)||subjects[0];setSubjectId(id);setTopic(next.topics[0]);};
   const storeMessages=(next)=>{const bounded=next.slice(-100);setMessages(bounded);onSaveMessages(bounded);};
   const uploadImage=(event)=>{
     const file=event.target.files?.[0];
@@ -165,24 +145,20 @@ export function TutorView({ saved, onSaveMessages, accountEmail, cloudConfigured
     event?.preventDefault();
     const text=(retryText??prompt).trim();
     if(!text&&!image){setError('Enter a question or attach an image.');return;}
-    const userMessage={id:crypto.randomUUID(),role:'user',content:text||'Please solve the attached problem image.',createdAt:Date.now(),mode,subject:currentSubject.name,topic};
+    const userMessage={id:crypto.randomUUID(),role:'user',content:text||'Please solve the attached problem image.',createdAt:Date.now(),mode:'beginner',subject:'GATE ECE',topic:'General ECE'};
     const next=[...messages,userMessage];
     storeMessages(next);setPrompt('');setError('');setBusy(true);
     try {
-      const response=await fetch('/api/tutor',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode,subject:currentSubject.name,topic,messages:next.slice(-12).map(({role,content})=>({role,content})),image:image?.data})});
+      const response=await fetch('/api/tutor',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:'beginner',subject:'GATE ECE',topic:'General ECE',messages:next.slice(-12).map(({role,content})=>({role,content})),image:image?.data})});
       const payload=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(payload.error||`Tutor request failed (${response.status}).`);
-      storeMessages([...next,{id:crypto.randomUUID(),role:'assistant',content:payload.answer,createdAt:Date.now(),mode,subject:currentSubject.name,topic}]);
+      storeMessages([...next,{id:crypto.randomUUID(),role:'assistant',content:payload.answer,createdAt:Date.now(),mode:'beginner',subject:'GATE ECE',topic:'General ECE'}]);
       setImage(null);
     } catch (requestError) { setError(requestError.message||'Tutor service is unavailable.'); }
     finally { setBusy(false); }
   };
-  const regenerate=()=>{
-    const lastUser=[...messages].reverse().find((item)=>item.role==='user');
-    if(lastUser)ask(null,lastUser.content);
-  };
   return <>
     <PageHeading eyebrow="CONTEXT-AWARE STUDY HELP" title="AI study tutor" copy={`Ask for explanations, problem-solving, PYQ walkthroughs, quizzes, or revision notes. ${accountEmail ? 'Your conversation history syncs with this account.' : cloudConfigured ? 'Conversation history stays on this device until you sign in.' : 'Conversation history stays on this device until cloud sync is configured.'}`} action={<button className="text-link" onClick={()=>storeMessages([])}>Clear history</button>} />
-    <div className="tutor-layout"><section className="content-card tutor-conversation"><div className="tutor-message-list">{messages.length===0?<EmptyState title="Start with a topic or question." copy="Ask about any GATE ECE concept, numerical problem, or PYQ walkthrough." />:messages.map((message)=><article className={`tutor-message ${message.role}`} key={message.id}><Eyebrow>{message.role==='assistant'?'AI TUTOR':`YOU · ${message.mode?.toUpperCase()||'QUESTION'}`}</Eyebrow>{message.role==='assistant'?<TutorAnswer content={message.content}/>:<p className="tutor-message-copy">{message.content}</p>}{message.role==='assistant'&&<button className="text-link" onClick={()=>navigator.clipboard?.writeText(message.content).catch(()=>setError('Clipboard access is unavailable.'))}>Copy response</button>}</article>)}</div><form className="tutor-prompt" onSubmit={ask}><textarea value={prompt} onChange={(event)=>setPrompt(event.target.value)} rows="3" maxLength="4000" placeholder={tutorStarters[mode]} aria-label="Ask the AI tutor" /><div className="tutor-prompt-actions"><label className="button button-outline">Attach image<input type="file" accept="image/png,image/jpeg,image/webp" onChange={uploadImage} /></label>{image&&<span>{image.name}<button type="button" className="text-link" onClick={()=>setImage(null)}>Remove</button></span>}<button className="button button-primary" disabled={busy}>{busy?'Thinking…':'Ask tutor'}</button></div>{error&&<p className="tutor-error" role="alert">{error}</p>}</form></section><aside className="content-card tutor-context"><Eyebrow>TUTOR MODE</Eyebrow><label>Mode<select value={mode} onChange={(event)=>setMode(event.target.value)}>{tutorModes.map((item)=><option value={item.id} key={item.id}>{item.label}</option>)}</select></label><label>Subject<select value={subjectId} onChange={(event)=>changeSubject(event.target.value)}>{subjects.map((item)=><option value={item.id} key={item.id}>{item.name}</option>)}</select></label><label>Topic<select value={topic} onChange={(event)=>setTopic(event.target.value)}>{currentSubject.topics.map((item)=><option key={item}>{item}</option>)}</select></label><button className="button button-outline" disabled={busy||!messages.some((item)=>item.role==='user')} onClick={regenerate}>Regenerate last answer</button><p>AI responses may be incorrect. Verify calculations and consult official sources for exam facts. Never use the tutor as an official PYQ archive.</p><small>AI requests run securely on the server; credentials stay private.</small></aside></div>
+    <div className="tutor-layout"><section className="content-card tutor-conversation"><div className="tutor-message-list">{messages.length===0?<EmptyState title="Start with a topic or question." copy="Ask about any GATE ECE concept, numerical problem, or PYQ walkthrough." />:messages.map((message)=><article className={`tutor-message ${message.role}`} key={message.id}><Eyebrow>{message.role==='assistant'?'AI TUTOR':'YOU'}</Eyebrow>{message.role==='assistant'?<TutorAnswer content={message.content}/>:<p className="tutor-message-copy">{message.content}</p>}{message.role==='assistant'&&<button className="text-link" onClick={()=>navigator.clipboard?.writeText(message.content).catch(()=>setError('Clipboard access is unavailable.'))}>Copy response</button>}</article>)}</div><form className="tutor-prompt" onSubmit={ask}><textarea value={prompt} onChange={(event)=>setPrompt(event.target.value)} rows="3" maxLength="4000" placeholder="Ask any GATE ECE question, numerical, or concept..." aria-label="Ask the AI tutor" /><div className="tutor-prompt-actions"><label className="button button-outline">Attach image<input type="file" accept="image/png,image/jpeg,image/webp" onChange={uploadImage} /></label>{image&&<span>{image.name}<button type="button" className="text-link" onClick={()=>setImage(null)}>Remove</button></span>}<button className="button button-primary" disabled={busy}>{busy?'Thinking…':'Ask tutor'}</button></div>{error&&<p className="tutor-error" role="alert">{error}</p>}<small className="tutor-footnote">AI responses may be incorrect. Verify calculations and consult official GATE sources.</small></form></section></div>
   </>;
 }

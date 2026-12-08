@@ -176,6 +176,22 @@ test('retries one transient Gemini 503 and returns an actionable key error', asy
   assert.equal(result.error.includes('private provider details'), false);
 });
 
+test('falls back to gemini-2.5-flash when gemini-3.5-flash-lite returns 503 UNAVAILABLE', async () => {
+  setEnvironment({ GEMINI_API_KEY: 'test-secret' });
+  const urls = [];
+  globalThis.fetch = async (url) => {
+    urls.push(url);
+    if (urls.length === 1) return new Response(JSON.stringify({ error: { status: 'UNAVAILABLE' } }), { status: 503 });
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Fallback answer worked.' }] } }] }), { status: 200 });
+  };
+
+  const response = await tutor(request(payload()));
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).answer, 'Fallback answer worked.');
+  assert.match(urls[0], /gemini-3\.5-flash-lite:generateContent/);
+  assert.match(urls[1], /gemini-2\.5-flash:generateContent/);
+});
+
 test('returns a clear timeout message after a bounded retry', async () => {
   setEnvironment({ GEMINI_API_KEY: 'test-secret' });
   let calls = 0;

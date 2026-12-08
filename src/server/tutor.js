@@ -105,21 +105,28 @@ export function createTutorHandler(readEnvironment) {
     }));
     if (image) contents.at(-1)?.parts.push({ inline_data: { mime_type: image.mimeType, data: image.data } });
 
-    const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
-    const body = JSON.stringify({
-      systemInstruction: { parts: [{ text: instructions }] },
-      contents,
-      generationConfig: {
-        maxOutputTokens: 1_400,
-        thinkingConfig: { thinkingLevel: 'minimal' },
-      },
-    });
-    const requestDeadline = Date.now() + 50_000;
+    const baseGenerationConfig = { maxOutputTokens: 1_400 };
+    const modelCandidates = [
+      { model: 'gemini-3.5-flash-lite', thinkingConfig: { thinkingLevel: 'minimal' } },
+      { model: 'gemini-2.5-flash', thinkingConfig: { thinkingBudget: 0 } },
+      { model: 'gemini-2.5-flash-lite', thinkingConfig: { thinkingBudget: 0 } },
+    ];
+    const requestDeadline = Date.now() + 45_000;
     let upstream = null;
     let requestError = null;
 
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      const timeoutMs = Math.min(25_000, requestDeadline - Date.now());
+    for (let attempt = 0; attempt < modelCandidates.length; attempt += 1) {
+      const candidate = modelCandidates[attempt];
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${candidate.model}:generateContent`;
+      const body = JSON.stringify({
+        systemInstruction: { parts: [{ text: instructions }] },
+        contents,
+        generationConfig: {
+          ...baseGenerationConfig,
+          thinkingConfig: candidate.thinkingConfig,
+        },
+      });
+      const timeoutMs = Math.min(15_000, requestDeadline - Date.now());
       if (timeoutMs <= 0) break;
       try {
         upstream = await fetch(endpoint, {
@@ -128,22 +135,23 @@ export function createTutorHandler(readEnvironment) {
           signal: AbortSignal.timeout(timeoutMs),
           body,
         });
-        if (upstream.status !== 503 || attempt > 0) break;
-        console.warn('[tutor] Gemini returned 503; retrying once.');
+        const fallbackOnStatus = upstream.status === 503 || upstream.status === 404 || upstream.status === 429;
+        if (!fallbackOnStatus || attempt >= modelCandidates.length - 1) break;
+        console.warn(`[tutor] ${candidate.model} returned ${upstream.status}; falling back to ${modelCandidates[attempt + 1].model}.`);
         try { await upstream.body?.cancel(); } catch {}
         upstream = null;
-        await new Promise((resolve) => setTimeout(resolve, 500));
       } catch (error) {
         requestError = error;
         const retryable = error?.name === 'TimeoutError' || error?.name === 'AbortError' || error instanceof TypeError;
         const causeCode = error?.cause?.code;
         console.error('[tutor] Gemini connection failed', {
           attempt: attempt + 1,
+          model: candidate.model,
           errorName: error?.name || 'UnknownError',
           ...(typeof causeCode === 'string' ? { causeCode } : {}),
         });
-        if (attempt > 0 || !retryable || Date.now() >= requestDeadline) break;
-        await new Promise((resolve) => setTimeout(resolve, 500));
+        if (attempt >= 1 || !retryable || Date.now() >= requestDeadline) break;
+        await new Promise((resolve) => setTimeout(resolve, 250));
       }
     }
 
