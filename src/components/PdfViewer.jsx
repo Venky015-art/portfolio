@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { Icon } from './Icon';
+import { CrossfadeStage, PdfSkeleton } from './MotionPrimitives';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerSrc;
 
@@ -15,12 +16,14 @@ export function PdfViewer({ url, title }) {
   const [zoom, setZoom] = useState(1);
   const [expanded, setExpanded] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [pageReady, setPageReady] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
     let active = true;
     let loadedDoc = null;
     setLoading(true);
+    setPageReady(false);
     setError('');
     setPdfDoc(null);
     setNumPages(0);
@@ -84,6 +87,7 @@ export function PdfViewer({ url, title }) {
         const task = pdfPage.render({ canvasContext: context, transform, viewport });
         renderTaskRef.current = task;
         await task.promise;
+        if (active) setPageReady(true);
       } catch (err) {
         if (err?.name !== 'RenderingCancelledException' && active) {
           setError('Could not render this page.');
@@ -179,20 +183,22 @@ export function PdfViewer({ url, title }) {
       </div>
 
       <div className="pdf-canvas-viewport" ref={containerRef}>
-        {loading && (
-          <div className="pdf-state-message">
-            <p>Loading {title} in browser…</p>
-          </div>
-        )}
-        {error && !loading && (
+        {error && !loading ? (
           <div className="pdf-state-message">
             <p>{error}</p>
             <a className="button button-outline" href={url} target="_blank" rel="noreferrer">
               Open inline PDF view <Icon name="external" size={14} />
             </a>
           </div>
+        ) : (
+          <CrossfadeStage
+            loading={loading || !pageReady}
+            className="pdf-crossfade-stage"
+            skeleton={<PdfSkeleton label={`Loading ${title} in browser…`} />}
+          >
+            <canvas ref={canvasRef} className="pdf-canvas" />
+          </CrossfadeStage>
         )}
-        {!loading && !error && <canvas ref={canvasRef} className="pdf-canvas" />}
       </div>
     </div>
   );
