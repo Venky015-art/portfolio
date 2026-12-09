@@ -5,6 +5,7 @@ import { noteMaterials } from './data/notes';
 import { formulaEntries } from './data/formulas';
 import { generateMockQuestionSet } from './data/mockTests';
 import { FormulaBook, MistakeNotebook, RevisionPlanner, SettingsView, TutorView } from './components/StudyTools';
+import { LandingPage } from './components/LandingPage';
 import { Icon } from './components/Icon';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AnimatedCounter, AnimatedProgressBar, AutoHeight, CrossfadeStage, EASE_OUT_EXPO, MotionAccordion, PdfSkeleton, SPRING_SNAPPY, SplitMaskLine, VIEWPORT_ONCE } from './components/MotionPrimitives';
@@ -168,7 +169,7 @@ function App() {
   const [supabaseClient, setSupabaseClient] = useState(null);
   const userId = session?.user?.id || null;
   const [saved, setSaved, replaceSaved, savedUpdatedAt, storageReady, revision] = usePersistentState(userId);
-  const [view, setView] = useState('home');
+  const [view, setView] = useState('landing');
   const [learnTab, setLearnTab] = useState('syllabus');
   const [practiceTab, setPracticeTab] = useState('tests');
   const [planTab, setPlanTab] = useState('progress');
@@ -717,6 +718,14 @@ function App() {
 
   return (
     <MotionConfig reducedMotion="user">
+    {view === 'landing' ? (
+      <LandingPage
+        session={session}
+        onEnterWorkspace={navigate}
+        onOpenAccount={() => setModal({ type: 'account' })}
+        onNotice={setNotice}
+      />
+    ) : (
     <div className={`app-shell ${dark ? 'theme-dark' : ''}`}>
       <Sidebar view={view} onNavigate={navigate} open={sidebarOpen} onClose={() => setSidebarOpen(false)} saved={saved} session={session} syncStatus={syncStatus} onAccount={() => setModal({ type: 'account' })} onInstall={installPrompt ? async () => { await installPrompt.prompt(); setInstallPrompt(null); } : null} />
       <main className="main-shell">
@@ -870,9 +879,10 @@ function App() {
         ><span>Made for focused, free GATE ECE prep.</span><a href={officialLinks.syllabus} target="_blank" rel="noreferrer">Official GATE 2027 source <Icon name="external" size={13} /></a></motion.footer>
       </main>
       <MobileNav view={view} onNavigate={navigate} />
-      <AnimatePresence>{modal && <Modal modal={modal} saved={saved} session={session} cloudConfigured={supabaseConfigured} syncStatus={syncStatus} syncError={syncError} onClose={() => setModal(null)} onSignIn={signIn} onSignUp={signUp} onResetPassword={resetPassword} onSignOut={signOut} onRetrySync={retrySync} onManualTimerChange={setManualTimerRunning} onStudyDone={(minutes) => { setSaved((current) => ({ ...current, studiedMinutes: current.studiedMinutes + minutes, studySessions: [...current.studySessions, { date: dayKey(new Date()), minutes, subjectId: modal.subjectId, topic: modal.topic }] })); setNotice(`${minutes} focused minutes added to your progress.`); setModal(null); }} onTestDone={finishTest} onNextTest={(test) => setModal({ type: 'test', test })} />}</AnimatePresence>
-      <AnimatePresence>{notice && <motion.div className="toast" role="status" initial={{ opacity: 0, y: 10, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 8, scale: 0.97 }} transition={{ duration: 0.22, ease: EASE_OUT_EXPO }}><span className="toast-dot" />{notice}<button onClick={() => setNotice('')} aria-label="Dismiss"><Icon name="close" size={15} /></button></motion.div>}</AnimatePresence>
     </div>
+    )}
+    <AnimatePresence>{modal && <Modal modal={modal} saved={saved} session={session} cloudConfigured={supabaseConfigured} syncStatus={syncStatus} syncError={syncError} onClose={() => setModal(null)} onSignIn={signIn} onSignUp={signUp} onResetPassword={resetPassword} onSignOut={signOut} onRetrySync={retrySync} onManualTimerChange={setManualTimerRunning} onStudyDone={(minutes) => { setSaved((current) => ({ ...current, studiedMinutes: current.studiedMinutes + minutes, studySessions: [...current.studySessions, { date: dayKey(new Date()), minutes, subjectId: modal.subjectId, topic: modal.topic }] })); setNotice(`${minutes} focused minutes added to your progress.`); setModal(null); }} onTestDone={finishTest} onNextTest={(test) => setModal({ type: 'test', test })} />}</AnimatePresence>
+    <AnimatePresence>{notice && <motion.div className="toast" role="status" initial={{ opacity: 0, y: 10, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 8, scale: 0.97 }} transition={{ duration: 0.22, ease: EASE_OUT_EXPO }}><span className="toast-dot" />{notice}<button onClick={() => setNotice('')} aria-label="Dismiss"><Icon name="close" size={15} /></button></motion.div>}</AnimatePresence>
     </MotionConfig>
   );
 }
@@ -904,7 +914,7 @@ function HubTabs({ label, tabs, active, onChange }) {
 function Sidebar({ view, onNavigate, open, onClose, saved, session, syncStatus, onAccount, onInstall }) {
   return <><div className={`sidebar-scrim ${open ? 'is-visible' : ''}`} onClick={onClose} />
     <aside className={`sidebar ${open ? 'sidebar-open' : ''}`}>
-      <button className="brand" onClick={() => onNavigate('home')}><span className="brand-mark"><span /><span /><span /><span /></span><span><strong>GATE ECE</strong><small>STUDY HUB</small></span></button>
+      <button className="brand" onClick={() => onNavigate('landing')}><span className="brand-mark"><span /><span /><span /><span /></span><span><strong>GATE ECE</strong><small>STUDY HUB</small></span></button>
       <div className="exam-chip"><span className="live-dot" /><span>Preparing for</span><strong>GATE 2027</strong></div>
       <nav className="side-nav" aria-label="Main navigation">{NAV_GROUPS.map((group) => <div className="nav-group" key={group.label}><p className="nav-group-label">{group.label}</p>{group.items.map((item) => { const isActive = view === item.id; return <button key={item.id} className={`side-nav-item ${isActive ? 'active' : ''}`} onClick={() => onNavigate(item.id)}>{isActive && <motion.span className="side-nav-pill" layoutId="sidebar-active-pill" transition={SPRING_SNAPPY} aria-hidden="true" />}<Icon name={item.icon} size={18} /><span>{item.label}</span></button>; })}</div>)}</nav>
       <div className="sidebar-spacer" />
