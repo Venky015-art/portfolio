@@ -21,6 +21,7 @@ export function Icon({ name, size = 18 }) {
     close: <><path d="m18 6-12 12M6 6l12 12" /></>,
     menu: <><path d="M4 6h16M4 12h16M4 18h16" /></>,
     sliders: <><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" /></>,
+    calculator: <><rect x="5" y="2.5" width="14" height="19" rx="2.5" /><path d="M8.5 6.5h7M8.5 11.5h1.5M13.5 11.5h1.5M8.5 14.5h1.5M13.5 14.5h1.5M8.5 17.5h1.5M13.5 17.5h1.5" /></>,
   };
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

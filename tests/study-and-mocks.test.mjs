@@ -115,7 +115,10 @@ test('formulaEntries provides comprehensive GATE 2027 formulas across all 10 sub
 
   const studyToolsSource = fs.readFileSync(new URL('../src/components/StudyTools.jsx', import.meta.url), 'utf8');
   const formulasSource = fs.readFileSync(new URL('../src/data/formulas.js', import.meta.url), 'utf8');
+  const appSource = fs.readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
   assert.equal(/pharma/i.test(studyToolsSource), false, 'Unexpected "pharma" text in StudyTools.jsx');
   assert.equal(/pharma/i.test(formulasSource), false, 'Unexpected "pharma" text in formulas.js');
   assert.equal(studyToolsSource.includes('FROM STUDY NOTES'), false, 'Stale FROM STUDY NOTES badge still present');
+  assert.equal(/Study anywhere/i.test(appSource), false, 'Study anywhere offline card should be removed from Sidebar');
+  assert.equal(appSource.includes('ScientificCalculator'), true, 'TestModal should wire ScientificCalculator');
 });

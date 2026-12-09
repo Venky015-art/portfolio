@@ -5,6 +5,7 @@ import { formulaEntries } from './data/formulas';
 import { generateMockQuestionSet, SUBJECT_TEST_SET_COUNT } from './data/mockTests';
 import { FormulaBook, MistakeNotebook, RevisionPlanner, SettingsView, TutorView } from './components/StudyTools';
 import { LandingPage } from './components/LandingPage';
+import { ScientificCalculator } from './components/ScientificCalculator';
 import { Icon } from './components/Icon';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AnimatedCounter, AnimatedProgressBar, AutoHeight, CrossfadeStage, EASE_OUT_EXPO, MotionAccordion, PdfSkeleton, SPRING_SNAPPY, SplitMaskLine, VIEWPORT_ONCE } from './components/MotionPrimitives';
@@ -200,7 +201,6 @@ function App() {
   const [notificationsSeen, setNotificationsSeen] = useState(false);
   const [modal, setModal] = useState(null);
   const [notice, setNotice] = useState('');
-  const [installPrompt, setInstallPrompt] = useState(null);
   const [cloudUserId, setCloudUserId] = useState(null);
   const [syncStatus, setSyncStatus] = useState(supabaseConfigured ? 'guest' : 'unconfigured');
   const [syncError, setSyncError] = useState('');
@@ -445,9 +445,6 @@ function App() {
   }, [dark]);
   useEffect(() => {
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
-    const handler = (event) => { event.preventDefault(); setInstallPrompt(event); };
-    window.addEventListener('beforeinstallprompt', handler);
-    return () => window.removeEventListener('beforeinstallprompt', handler);
   }, []);
   useEffect(() => {
     const handler = (event) => {
@@ -775,7 +772,7 @@ function App() {
       />
     ) : (
     <div className={`app-shell ${dark ? 'theme-dark' : ''}`}>
-      <Sidebar view={view} onNavigate={navigate} open={sidebarOpen} onClose={() => setSidebarOpen(false)} saved={saved} session={session} syncStatus={syncStatus} onAccount={() => setModal({ type: 'account' })} onInstall={installPrompt ? async () => { await installPrompt.prompt(); setInstallPrompt(null); } : null} />
+      <Sidebar view={view} onNavigate={navigate} open={sidebarOpen} onClose={() => setSidebarOpen(false)} session={session} syncStatus={syncStatus} onAccount={() => setModal({ type: 'account' })} />
       <main className="main-shell">
         <header className="topbar">
           <button className="mobile-menu icon-action" onClick={() => setSidebarOpen(true)} aria-label="Open menu"><Icon name="menu" /></button>
@@ -958,14 +955,13 @@ function HubTabs({ label, tabs, active, onChange }) {
   );
 }
 
-function Sidebar({ view, onNavigate, open, onClose, saved, session, syncStatus, onAccount, onInstall }) {
+function Sidebar({ view, onNavigate, open, onClose, session, syncStatus, onAccount }) {
   return <><div className={`sidebar-scrim ${open ? 'is-visible' : ''}`} onClick={onClose} />
     <aside className={`sidebar ${open ? 'sidebar-open' : ''}`}>
       <button className="brand" onClick={() => onNavigate('landing')}><span className="brand-mark"><span /><span /><span /><span /></span><span><strong>GATE ECE</strong><small>STUDY HUB</small></span></button>
       <div className="exam-chip"><span className="live-dot" /><span>Preparing for</span><strong>GATE 2027</strong></div>
       <nav className="side-nav" aria-label="Main navigation">{NAV_GROUPS.map((group) => <div className="nav-group" key={group.label}><p className="nav-group-label">{group.label}</p>{group.items.map((item) => { const isActive = view === item.id; return <button key={item.id} className={`side-nav-item ${isActive ? 'active' : ''}`} onClick={() => onNavigate(item.id)}>{isActive && <motion.span className="side-nav-pill" layoutId="sidebar-active-pill" transition={SPRING_SNAPPY} aria-hidden="true" />}<Icon name={item.icon} size={18} /><span>{item.label}</span></button>; })}</div>)}</nav>
       <div className="sidebar-spacer" />
-      <div className="offline-card"><div className="offline-icon"><Icon name="download" size={16} /></div><div><strong>Study anywhere</strong><span>{saved.offlineNotes.length ? `${saved.offlineNotes.length} note${saved.offlineNotes.length === 1 ? '' : 's'} saved offline` : 'Save notes for offline'}</span></div>{onInstall && <button onClick={onInstall} aria-label="Install app"><Icon name="arrow" size={15} /></button>}</div>
       <button className="sidebar-bottom account-status-button" onClick={onAccount}><span className="sidebar-save-mark"><Icon name={session ? 'check' : 'user'} size={15} /></span><span className="sidebar-status-copy"><strong>{session ? 'Account connected' : 'Progress on this device'}</strong><small>{session ? (syncStatus === 'saved' ? 'Synced across devices' : syncStatus === 'saving' ? 'Syncing your progress' : 'Account sync needs attention') : 'Sign in to sync devices'}</small></span><Icon name="arrow" size={13} /></button>
     </aside>
   </>;
@@ -1379,6 +1375,7 @@ function TestModal({modal,saved,userSeed='guest',onClose,onDone}) {
   const [remaining, setRemaining] = useState(full ? 3 * 60 * 60 : 20 * 60);
   const [confirmSubmit, setConfirmSubmit] = useState(false);
   const [confirmExit, setConfirmExit] = useState(false);
+  const [calculatorOpen, setCalculatorOpen] = useState(false);
   const submittedRef = useRef(false);
   useEffect(() => {
     const interval = window.setInterval(() => {
@@ -1471,8 +1468,17 @@ function TestModal({modal,saved,userSeed='guest',onClose,onDone}) {
   };
   const answeredCount = testQuestions.filter((question) => hasResponse(question, answers[question.id])).length;
   return <div className="modal-backdrop test-backdrop"><section className="modal test-modal" role="dialog" aria-modal="true" aria-labelledby="test-title">
-    <header className="test-topbar"><div><span className="modal-brand"><i><Icon name="book" size={13} /></i> GATE ECE PRACTICE</span><h2 id="test-title">{modal.test}</h2><small className="mock-origin">{generated.setCount ? `20 PYQ SETS · SET ${generated.setNumber} OF ${generated.setCount}` : `SHARED PYQ POOL · SET ${generated.setNumber}`}</small></div><span className="test-live-time"><Icon name="timer" size={15}/>{timeLabel}</span><button type="button" className="button button-outline test-submit-top" onClick={()=>setConfirmSubmit(true)}>Submit test</button><button className="icon-action" onClick={()=>setConfirmExit(true)} aria-label="Exit test"><Icon name="close"/></button></header>
+    <header className="test-topbar"><div><span className="modal-brand"><i><Icon name="book" size={13} /></i> GATE ECE PRACTICE</span><h2 id="test-title">{modal.test}</h2><small className="mock-origin">{generated.setCount ? `20 PYQ SETS · SET ${generated.setNumber} OF ${generated.setCount}` : `SHARED PYQ POOL · SET ${generated.setNumber}`}</small></div><button type="button" className={`button button-outline test-calc-toggle ${calculatorOpen ? 'is-active' : ''}`} aria-expanded={calculatorOpen} aria-label={calculatorOpen ? 'Hide scientific calculator' : 'Open scientific calculator'} onClick={() => setCalculatorOpen((open) => !open)}><Icon name="calculator" size={14} /><span>Calculator</span></button><span className="test-live-time"><Icon name="timer" size={15}/>{timeLabel}</span><button type="button" className="button button-outline test-submit-top" onClick={()=>setConfirmSubmit(true)}>Submit test</button><button className="icon-action" onClick={()=>setConfirmExit(true)} aria-label="Exit test"><Icon name="close"/></button></header>
     <div className="test-progress-line"><i style={{width:`${(index+1)/total*100}%`}}/></div>
+    {calculatorOpen && (
+      <div className="test-calc-drawer">
+        <ScientificCalculator
+          canInsertNat={currentType === 'NAT'}
+          onClose={() => setCalculatorOpen(false)}
+          onInsertResult={(value) => setAnswers((prev) => ({ ...prev, [current.id]: value }))}
+        />
+      </div>
+    )}
     <div className="test-body"><aside className="test-question-nav"><span>QUESTION PALETTE</span><div>{testQuestions.map((question,num)=>{ const answered=hasResponse(question,answers[question.id]); return <button key={question.id} className={`${num===index?'current':''} ${answered?'answered':''} ${markedForReview.includes(question.id)?'marked':''} ${visited.includes(num)?'':'not-visited'}`} aria-label={`Question ${num+1}${answered?', answered':''}${markedForReview.includes(question.id)?', marked for review':''}`} onClick={()=>setIndex(num)}>{num+1}</button>; })}</div><p><i className="palette-answered"/> Answered</p><p><i className="palette-marked"/> Marked for review</p><p><i className="palette-not-visited"/> Not visited</p><span className="negative-note"><Icon name="bolt" size={13}/> MCQ only: −⅓ / −⅔</span></aside>
       <article className="test-question">
         <AnimatePresence mode="wait" initial={false}>
