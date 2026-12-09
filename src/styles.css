@@ -3541,3 +3541,102 @@ textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--green);
     padding: 48px 20px 32px;
   }
 }
+
+/* ==========================================================================
+   Main Workspace Typography — Matching Landing Page (Playfair Display Italic + Inter)
+   ========================================================================== */
+.app-shell,
+.modal {
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+.app-shell .brand strong {
+  font-family: 'Playfair Display', Georgia, serif;
+  font-style: italic;
+  font-weight: 700;
+  font-size: 16px;
+  letter-spacing: -0.02em;
+}
+
+.app-shell h1,
+.app-shell h2,
+.app-shell .hero-banner h1,
+.app-shell .page-heading h1,
+.app-shell .section-heading h2,
+.app-shell .filter-heading h2,
+.app-shell .subject-detail-banner h2,
+.app-shell .notes-subject-head h2,
+.app-shell .resource-feature h2,
+.app-shell .full-mock-banner h2,
+.app-shell .paper-library-heading h2,
+.app-shell .planner-controls h2,
+.app-shell .week-plan-card h2,
+.app-shell .tutor-answer h3,
+.app-shell .tutor-answer h4,
+.app-shell .empty-state h3,
+.modal h2,
+.modal .account-modal-body h2,
+.modal .study-modal h2,
+.modal .result-body h2,
+.modal .note-reader h2 {
+  font-family: 'Playfair Display', Georgia, serif;
+  font-style: italic;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.app-shell .hero-banner h1 {
+  font-size: clamp(34px, 4.3vw, 52px);
+  line-height: 1.08;
+}
+
+.app-shell .hero-banner h1 em {
+  font-style: italic;
+}
+
+.app-shell .page-heading h1 {
+  font-size: clamp(26px, 3.2vw, 35px);
+  line-height: 1.16;
+}
+
+.app-shell .section-heading h2,
+.app-shell .filter-heading h2,
+.app-shell .paper-library-heading h2,
+.app-shell .planner-controls h2,
+.app-shell .week-plan-card h2 {
+  font-size: 20px;
+  line-height: 1.2;
+}
+
+/* Keep card subheadings, KPI numbers, and exam question stems crisp Inter */
+.app-shell .stat-value,
+.app-shell .stat-main strong,
+.app-shell .hero-activity-heading strong,
+.app-shell .progress-kpis article > strong,
+.app-shell .progress-ring strong,
+.app-shell .date-stamp strong,
+.app-shell .revision-summary > div:first-child strong,
+.app-shell .paper-library-count strong,
+.app-shell .recent-score strong,
+.app-shell .resource-stats strong,
+.app-shell .channel-avatar,
+.app-shell .continue-copy h3,
+.app-shell .note-card h3,
+.app-shell .formula-card h2,
+.app-shell .mistake-card h2,
+.app-shell .revision-card h3,
+.app-shell .detail-section-head h3,
+.app-shell .resource-card-head h3,
+.modal .focus-timer strong,
+.modal .test-question h3,
+.modal .test-topbar h2 {
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.app-shell .formula-card h2,
+.app-shell .mistake-card h2 {
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
