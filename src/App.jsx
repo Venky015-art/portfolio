@@ -958,7 +958,7 @@ function HubTabs({ label, tabs, active, onChange }) {
 function Sidebar({ view, onNavigate, open, onClose, session, syncStatus, onAccount }) {
   return <><div className={`sidebar-scrim ${open ? 'is-visible' : ''}`} onClick={onClose} />
     <aside className={`sidebar ${open ? 'sidebar-open' : ''}`}>
-      <button className="brand" onClick={() => onNavigate('landing')}><span className="brand-mark"><span /><span /><span /><span /></span><span><strong>GATE ECE</strong><small>STUDY HUB</small></span></button>
+      <button className="brand" onClick={() => onNavigate('landing')} aria-label="GATE ECE Study Hub — Back to landing page"><img src="/icons/gate-ece-logo.png" alt="GATE ECE Study Hub" className="brand-logo-img" /></button>
       <div className="exam-chip"><span className="live-dot" /><span>Preparing for</span><strong>GATE 2027</strong></div>
       <nav className="side-nav" aria-label="Main navigation">{NAV_GROUPS.map((group) => <div className="nav-group" key={group.label}><p className="nav-group-label">{group.label}</p>{group.items.map((item) => { const isActive = view === item.id; return <button key={item.id} className={`side-nav-item ${isActive ? 'active' : ''}`} onClick={() => onNavigate(item.id)}>{isActive && <motion.span className="side-nav-pill" layoutId="sidebar-active-pill" transition={SPRING_SNAPPY} aria-hidden="true" />}<Icon name={item.icon} size={18} /><span>{item.label}</span></button>; })}</div>)}</nav>
       <div className="sidebar-spacer" />

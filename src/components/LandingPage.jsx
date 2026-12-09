@@ -253,12 +253,13 @@ export function LandingPage({
           id="lux-brand-home"
           href="#top"
           className="lux-logo"
+          aria-label="GATE ECE Study Hub"
           onClick={(event) => {
             event.preventDefault();
             window.scrollTo({ top: 0, behavior: 'smooth' });
           }}
         >
-          GATE ECE Hub
+          <img src="/icons/gate-ece-logo.png" alt="GATE ECE Study Hub" className="lux-logo-img" />
         </a>
 
         <nav className="lux-nav-links" aria-label="Landing sections">
@@ -577,7 +578,9 @@ export function LandingPage({
       <footer id="digest" className="lux-footer">
         <div className="lux-footer-grid">
           <div className="lux-footer-brand">
-            <span className="lux-logo">GATE ECE Hub</span>
+            <span className="lux-logo">
+              <img src="/icons/gate-ece-logo.png" alt="GATE ECE Study Hub" className="lux-logo-img lux-logo-img-lg" />
+            </span>
             <p>Distraction-free preparation built around the official GATE 2027 Electronics & Communication syllabus.</p>
             <div className="lux-social-row">
               <a id="lux-foot-github" href="https://github.com/Venky015-art/portfolio" target="_blank" rel="noreferrer" aria-label="GitHub repository">

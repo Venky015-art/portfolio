@@ -3895,3 +3895,40 @@ textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--green);
     max-height: calc(100dvh - 110px);
   }
 }
+
+/* Custom GATE ECE Study Hub Logo */
+.lux-logo {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+.lux-logo-img {
+  display: block;
+  height: 38px;
+  width: auto;
+  max-width: 190px;
+  object-fit: contain;
+}
+.lux-logo-img-lg {
+  height: 48px;
+  max-width: 220px;
+}
+.app-shell .brand {
+  padding: 2px 6px;
+}
+.brand-logo-img {
+  display: block;
+  height: 44px;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+}
+:root:not([data-theme='dark']) .brand-logo-img {
+  filter: contrast(1.18) brightness(0.72);
+}
+@media (max-width: 640px) {
+  .lux-logo-img {
+    height: 30px;
+    max-width: 140px;
+  }
+}
