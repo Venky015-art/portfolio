@@ -1,7 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { noteKinds, pyqPdfUrl, resources, subjects } from '../src/data/study.js';
-import { generateMockQuestionSet } from '../src/data/mockTests.js';
+import { generateMockQuestionSet, SUBJECT_TEST_SET_COUNT } from '../src/data/mockTests.js';
+import { pyqQuestions } from '../src/data/pyqQuestions.js';
+
+test('pyqQuestions provides at least 20 verified pure PYQs for all 10 subjects', () => {
+  assert.equal(SUBJECT_TEST_SET_COUNT, 20);
+  subjects.forEach((subject) => {
+    const subjectPyqs = pyqQuestions.filter((item) => item.subject === subject.name);
+    assert.ok(subjectPyqs.length >= 20, `Expected >= 20 verified PYQs for ${subject.name}, got ${subjectPyqs.length}`);
+    subjectPyqs.forEach((item) => {
+      assert.ok(item.source === 'GATE ECE PYQ' || item.source === 'GATE GA PYQ', `Unexpected source on ${item.id}: ${item.source}`);
+    });
+  });
+});
 
 test('video library covers all 10 syllabus subjects with matching names', () => {
   const resourceSubjects = new Set(resources.map((item) => item.subject));
@@ -11,31 +23,56 @@ test('video library covers all 10 syllabus subjects with matching names', () => 
   });
 });
 
-test('subject mock tests generate subject-specific PYQ-sourced questions for all 10 subjects', () => {
+test('subject mock tests generate 20 distinct pure-PYQ sets per subject and differ across users', () => {
   subjects.forEach((subject) => {
-    const result = generateMockQuestionSet(`${subject.name} subject test`, { sequence: 0, variantStart: 0, userSeed: 'learner-1' });
-    assert.equal(result.total, 10);
-    assert.equal(result.fullLength, false);
-    assert.ok(result.questions.every((q) => q.subject === subject.name), `Mismatch in ${subject.name}`);
-    assert.ok(result.questions.some((q) => String(q.source || '').includes('PYQ')), `Expected curated PYQ in ${subject.name}`);
-    assert.equal(new Set(result.questions.map((q) => q.question)).size, 10, `Duplicate questions in ${subject.name}`);
-    result.questions.forEach((q) => {
-      if (Array.isArray(q.options)) {
-        assert.equal(new Set(q.options).size, q.options.length, `Duplicate options in ${q.id}`);
+    const signatures = new Set();
+    let set1Prompts = null;
+    for (let setNumber = 1; setNumber <= SUBJECT_TEST_SET_COUNT; setNumber += 1) {
+      const result = generateMockQuestionSet(`${subject.name} subject test`, {
+        setNumber,
+        userSeed: 'learner-1',
+      });
+      assert.equal(result.total, 10);
+      assert.equal(result.fullLength, false);
+      assert.equal(result.setNumber, setNumber);
+      assert.equal(result.setCount, 20);
+      assert.ok(result.questions.every((q) => q.subject === subject.name), `Subject mismatch in ${subject.name} Set ${setNumber}`);
+      assert.ok(result.questions.every((q) => q.source === 'GATE ECE PYQ' || q.source === 'GATE GA PYQ'), `Non-PYQ question found in ${subject.name} Set ${setNumber}`);
+      assert.equal(new Set(result.questions.map((q) => q.question)).size, 10, `Duplicate questions in ${subject.name} Set ${setNumber}`);
+      result.questions.forEach((q) => {
+        if (Array.isArray(q.options)) {
+          assert.equal(new Set(q.options).size, q.options.length, `Duplicate options in ${q.id}`);
+        }
+      });
+      const sig = result.questions.map((q) => q.question).sort().join('||');
+      assert.ok(!signatures.has(sig), `Duplicate 10-question set found in ${subject.name} Set ${setNumber}`);
+      signatures.add(sig);
+      if (setNumber === 1) set1Prompts = new Set(result.questions.map((q) => q.question));
+      if (setNumber === 2) {
+        const overlap = result.questions.filter((q) => set1Prompts.has(q.question));
+        assert.equal(overlap.length, 0, `Set 1 and Set 2 should not overlap in ${subject.name}`);
       }
-    });
+    }
+
+    const userASet1 = generateMockQuestionSet(`${subject.name} subject test`, { setNumber: 1, userSeed: 'user-alpha' });
+    const userBSet1 = generateMockQuestionSet(`${subject.name} subject test`, { setNumber: 1, userSeed: 'user-beta' });
+    assert.notDeepEqual(
+      userASet1.questions.map((q) => q.question),
+      userBSet1.questions.map((q) => q.question),
+      `Expected distinct ordering/sets between concurrent users in ${subject.name}`,
+    );
   });
 });
 
-test('mock tests pull from shared PYQ bank while giving different users and attempts unique sets', () => {
-  const userASet1 = generateMockQuestionSet('65-question practice simulation', { sequence: 0, variantStart: 0, userSeed: 'user-alpha' });
-  const userBSet1 = generateMockQuestionSet('65-question practice simulation', { sequence: 0, variantStart: 0, userSeed: 'user-beta' });
-  const userASet2 = generateMockQuestionSet('65-question practice simulation', { sequence: 1, variantStart: 65, userSeed: 'user-alpha' });
+test('mock tests pull 100% from shared PYQ bank while giving different users and attempts unique sets', () => {
+  const userASet1 = generateMockQuestionSet('65-question practice simulation', { sequence: 0, userSeed: 'user-alpha' });
+  const userBSet1 = generateMockQuestionSet('65-question practice simulation', { sequence: 0, userSeed: 'user-beta' });
+  const userASet2 = generateMockQuestionSet('65-question practice simulation', { sequence: 1, userSeed: 'user-alpha' });
 
   assert.equal(userASet1.total, 65);
   assert.equal(userASet1.fullLength, true);
   assert.equal(new Set(userASet1.questions.map((q) => q.question)).size, 65);
-  assert.ok(userASet1.questions.filter((q) => q.source === 'GATE ECE PYQ' || q.source === 'GATE GA PYQ').length >= 25);
+  assert.equal(userASet1.questions.filter((q) => q.source === 'GATE ECE PYQ' || q.source === 'GATE GA PYQ').length, 65);
 
   const promptsA1 = userASet1.questions.map((q) => q.question);
   const promptsB1 = userBSet1.questions.map((q) => q.question);
