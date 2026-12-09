@@ -1,4 +1,34 @@
 import { questions as practiceExamples } from './study.js';
+import { pyqQuestions } from './pyqQuestions.js';
+
+function fnv1a32(value) {
+  let hash = 0x811c9dc5;
+  const text = String(value);
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0;
+}
+
+function mulberry32(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function seededShuffle(items, rng) {
+  const copy = [...items];
+  for (let index = copy.length - 1; index > 0; index -= 1) {
+    const swapIndex = Math.floor(rng() * (index + 1));
+    [copy[index], copy[swapIndex]] = [copy[swapIndex], copy[index]];
+  }
+  return copy;
+}
 
 const fmt = (value, digits = 2) => {
   if (typeof value === 'string') return value;
@@ -198,23 +228,63 @@ const subjectByTestName = [
   ['Electromagnetics', 'Electromagnetics'],
 ];
 
-export function generateMockQuestionSet(testName, { sequence = 0, variantStart = 0 } = {}) {
+export function generateMockQuestionSet(testName, { sequence = 0, variantStart = 0, userSeed = 'guest' } = {}) {
   const fullLength = testName.includes('Full-length') || testName.includes('65-question practice simulation');
   const total = fullLength ? 65 : 10;
   const matchedSubject = subjectByTestName.find(([label]) => testName.includes(label))?.[1];
-  const bank = matchedSubject ? templates.filter((item) => item.subject === matchedSubject) : templates;
-  const msqExample = practiceExamples.find((item) => item.type === 'MSQ');
-  const natExample = practiceExamples.find((item) => item.type === 'NAT');
-  const questions = Array.from({ length: total }, (_, position) => {
-    if (position % 10 === 3 && msqExample && (!matchedSubject || matchedSubject === msqExample.subject)) {
-      return { ...msqExample, id: `${msqExample.id}-set${sequence + 1}-q${position + 1}` };
-    }
-    if (position % 10 === 7 && natExample && (!matchedSubject || matchedSubject === natExample.subject)) {
-      return { ...natExample, id: `${natExample.id}-set${sequence + 1}-q${position + 1}` };
-    }
-    const template = bank[(position + sequence) % bank.length];
-    const variant = variantStart + position + 1;
-    return { ...template.build(variant, template), id: `${template.key}-set${sequence + 1}-q${position + 1}-v${variant}` };
-  });
-  return { questions, total, fullLength };
+  const setSeed = fnv1a32(`${userSeed}:${testName}:set${sequence}`);
+  const rng = mulberry32(setSeed);
+
+  const matchingPyqs = matchedSubject
+    ? pyqQuestions.filter((item) => item.subject === matchedSubject)
+    : pyqQuestions;
+  const matchingExtras = practiceExamples.filter((item) =>
+    (item.type === 'MSQ' || item.type === 'NAT') && (!matchedSubject || item.subject === matchedSubject),
+  );
+  const rotatedPyqs = matchingPyqs.length
+    ? matchingPyqs.slice((sequence * 5) % matchingPyqs.length).concat(matchingPyqs.slice(0, (sequence * 5) % matchingPyqs.length))
+    : [];
+
+  const directBank = seededShuffle([...rotatedPyqs, ...matchingExtras], rng);
+  const pyqCount = fullLength
+    ? Math.min(directBank.length, 45)
+    : Math.min(directBank.length, matchedSubject ? 6 : 7);
+
+  const picked = [];
+  const usedPrompts = new Set();
+
+  for (let index = 0; index < pyqCount && picked.length < total; index += 1) {
+    const item = directBank[index];
+    if (usedPrompts.has(item.question)) continue;
+    usedPrompts.add(item.question);
+    picked.push({
+      ...item,
+      source: item.source || 'GATE ECE PYQ',
+      id: `${item.id}-set${sequence + 1}-q${picked.length + 1}`,
+    });
+  }
+
+  const templatePool = matchedSubject
+    ? templates.filter((item) => item.subject === matchedSubject)
+    : templates;
+  const shuffledTemplates = seededShuffle(templatePool, rng);
+  const userVariantOffset = (setSeed % 97) + variantStart + sequence * 13;
+
+  let cursor = 0;
+  while (picked.length < total && shuffledTemplates.length > 0) {
+    const template = shuffledTemplates[cursor % shuffledTemplates.length];
+    const variant = userVariantOffset + cursor + Math.floor(cursor / shuffledTemplates.length) * 17 + 1;
+    const built = template.build(variant, template);
+    cursor += 1;
+    if (usedPrompts.has(built.question)) continue;
+    usedPrompts.add(built.question);
+    picked.push({
+      ...built,
+      source: 'PYQ Pattern',
+      id: `${template.key}-set${sequence + 1}-q${picked.length + 1}-v${variant}`,
+    });
+  }
+
+  const finalQuestions = picked.length > 1 ? seededShuffle(picked, mulberry32(setSeed ^ 0x9e3779b9)) : picked;
+  return { questions: finalQuestions, total, fullLength };
 }

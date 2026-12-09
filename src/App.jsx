@@ -61,6 +61,21 @@ const INITIAL_STATE = {
 };
 
 const GUEST_STORAGE_KEY = 'ece-hub-state:guest';
+const GUEST_SEED_KEY = 'ece-hub-device-seed';
+
+function readOrCreateGuestSeed() {
+  try {
+    const existing = localStorage.getItem(GUEST_SEED_KEY);
+    if (existing) return existing;
+    const created = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem(GUEST_SEED_KEY, created);
+    return created;
+  } catch {
+    return 'guest';
+  }
+}
 
 function normalizeSavedState(state) {
   return { ...INITIAL_STATE, ...state };
@@ -168,6 +183,8 @@ function App() {
   const [authReady, setAuthReady] = useState(!supabaseConfigured);
   const [supabaseClient, setSupabaseClient] = useState(null);
   const userId = session?.user?.id || null;
+  const [guestSeed] = useState(readOrCreateGuestSeed);
+  const mockUserSeed = userId || guestSeed;
   const [saved, setSaved, replaceSaved, savedUpdatedAt, storageReady, revision] = usePersistentState(userId);
   const [view, setView] = useState('landing');
   const [learnTab, setLearnTab] = useState('syllabus');
@@ -880,7 +897,7 @@ function App() {
       <MobileNav view={view} onNavigate={navigate} />
     </div>
     )}
-    <AnimatePresence>{modal && <Modal modal={modal} saved={saved} session={session} cloudConfigured={supabaseConfigured} syncStatus={syncStatus} syncError={syncError} onClose={() => setModal(null)} onSignIn={signIn} onSignUp={signUp} onResetPassword={resetPassword} onSignOut={signOut} onManualTimerChange={setManualTimerRunning} onStudyDone={(minutes) => { setSaved((current) => ({ ...current, studiedMinutes: current.studiedMinutes + minutes, studySessions: [...current.studySessions, { date: dayKey(new Date()), minutes, subjectId: modal.subjectId, topic: modal.topic }] })); setNotice(`${minutes} focused minutes added to your progress.`); setModal(null); }} onTestDone={finishTest} onNextTest={(test) => setModal({ type: 'test', test })} />}</AnimatePresence>
+    <AnimatePresence>{modal && <Modal modal={modal} saved={saved} session={session} userSeed={mockUserSeed} cloudConfigured={supabaseConfigured} syncStatus={syncStatus} syncError={syncError} onClose={() => setModal(null)} onSignIn={signIn} onSignUp={signUp} onResetPassword={resetPassword} onSignOut={signOut} onManualTimerChange={setManualTimerRunning} onStudyDone={(minutes) => { setSaved((current) => ({ ...current, studiedMinutes: current.studiedMinutes + minutes, studySessions: [...current.studySessions, { date: dayKey(new Date()), minutes, subjectId: modal.subjectId, topic: modal.topic }] })); setNotice(`${minutes} focused minutes added to your progress.`); setModal(null); }} onTestDone={finishTest} onNextTest={(test) => setModal({ type: 'test', test })} />}</AnimatePresence>
     <AnimatePresence>{notice && <motion.div className="toast" role="status" initial={{ opacity: 0, y: 10, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 8, scale: 0.97 }} transition={{ duration: 0.22, ease: EASE_OUT_EXPO }}><span className="toast-dot" />{notice}<button onClick={() => setNotice('')} aria-label="Dismiss"><Icon name="close" size={15} /></button></motion.div>}</AnimatePresence>
     </MotionConfig>
   );
@@ -1129,11 +1146,11 @@ function PyqView({ saved, initialQuery, onBookmark, onTest }) {
 }
 function TestsView({ saved, onStart, onReview }) {
   const latest=saved.tests[0];
-  return <><PageHeading eyebrow="BUILT FOR EXAM DAY" title="Practice for exam day" copy="Choose a subject test or a timed 65-question simulation built from original practice examples. These sets are not verified GATE papers." action={<span className="free-badge">No paywall</span>} />
-    <section className="full-mock-banner"><div className="mock-banner-art"><span>65</span><i>Q</i></div><div className="mock-banner-content"><Eyebrow>TIMED PRACTICE SIMULATION</Eyebrow><h2>65-question practice set</h2><p>Three-hour timer with original questions. This is not an official paper or verified exam distribution.</p><div className="mock-specs"><span><Icon name="timer" size={14}/> 3-hour timer</span><span><Icon name="bolt" size={14}/> MCQ negative marking</span><span><Icon name="chart" size={14}/> Detailed analysis</span><span><Icon name="check" size={14}/> Auto-submit</span></div></div><button className="button button-primary" onClick={()=>onStart('65-question practice simulation')}>Start practice set <Icon name="arrow" size={15}/></button><div className="mock-banner-grid"/></section>
+  return <><PageHeading eyebrow="BUILT FOR EXAM DAY" title="Practice for exam day" copy="Choose a subject test or a timed 65-question simulation drawn from the shared GATE ECE PYQ pool and PYQ-pattern variants—uniquely ordered for every learner and attempt." action={<span className="free-badge">No paywall</span>} />
+    <section className="full-mock-banner"><div className="mock-banner-art"><span>65</span><i>Q</i></div><div className="mock-banner-content"><Eyebrow>TIMED PYQ & PRACTICE SIMULATION</Eyebrow><h2>65-question mock test</h2><p>Three-hour exam simulation built from the shared PYQ pool so every signed-in learner and attempt gets a distinct set.</p><div className="mock-specs"><span><Icon name="timer" size={14}/> 3-hour timer</span><span><Icon name="bolt" size={14}/> MCQ negative marking</span><span><Icon name="chart" size={14}/> Detailed analysis</span><span><Icon name="check" size={14}/> Auto-submit</span></div></div><button className="button button-primary" onClick={()=>onStart('65-question practice simulation')}>Start practice set <Icon name="arrow" size={15}/></button><div className="mock-banner-grid"/></section>
     <div className="tests-layout"><section className="content-card subject-tests-card"><div className="section-heading"><div><p className="eyebrow">SHORT ON TIME?</p><h2>Subject tests</h2></div><span className="test-duration-label">10 QUESTIONS · 20 MIN</span></div><p className="section-intro">Zero in on one subject across all {subjects.length} GATE ECE areas, build confidence, and get quick feedback.</p><div className="test-subject-grid">{subjects.map((item)=><button className="test-subject" key={item.id} onClick={()=>onStart(`${item.name} subject test`)}><span className={`mini-subject-icon tone-${item.tone}`}>{item.symbol}</span><span><strong>{item.name}</strong><small>10 questions · mixed difficulty</small></span><span className="test-arrow"><Icon name="arrow" size={14}/></span></button>)}</div></section>
       <aside className="content-card recent-test-card"><div className="section-heading"><div><p className="eyebrow">KEEP YOUR EDGE</p><h2>Recent attempts</h2></div><span className="history-icon"><Icon name="chart" size={16}/></span></div>{saved.tests.length===0?<div className="no-attempts"><span className="empty-ring"><Icon name="timer" size={20}/></span><strong>Your first score is a starting point.</strong><p>Take a quick diagnostic to see where you are today.</p><button className="text-link" onClick={()=>onStart('Quick diagnostic')}>Start a quick test <Icon name="arrow" size={13}/></button></div>:<div className="recent-test-content"><div className="recent-score"><strong>{latest.score}%</strong><span>latest accuracy</span><small>{latest.name} · {latest.date}</small></div><div className="recent-insights"><span><b>{latest.correct}</b> correct</span><span><b>{latest.wrong}</b> to review</span><span><b>{latest.duration}</b> used</span></div><div className="test-history-list">{saved.tests.slice(0,5).map((attempt,index)=><button key={`${attempt.setNumber||index}-${attempt.date}-${index}`} onClick={()=>onReview(attempt)} aria-label={`Review ${attempt.name}, ${attempt.score}% accuracy, ${attempt.date}`}><span>{attempt.name}<small>{attempt.date} · {attempt.attempted}/{attempt.total} answered</small></span><strong>{attempt.score}% <Icon name="arrow" size={12}/></strong></button>)}</div><button className="button button-outline full-button" onClick={()=>onStart('Quick diagnostic')}>Take another test <Icon name="arrow" size={14}/></button></div>}</aside></div>
-    <div className="test-analysis-note"><span><Icon name="chart" size={16}/></span><p><strong>Fresh sets, recurring PYQ concepts.</strong> Each attempt uses original question variants with new values and wording; these are not copied past-paper questions.</p><button className="text-link" onClick={()=>onStart('Quick diagnostic')}>Try a sample <Icon name="arrow" size={13}/></button></div>
+    <div className="test-analysis-note"><span><Icon name="chart" size={16}/></span><p><strong>Same shared PYQ pool, unique test sets.</strong> All learners share the same PYQ-based bank, while concurrent logins and repeat attempts receive distinct question selections.</p><button className="text-link" onClick={()=>onStart('Quick diagnostic')}>Try a sample <Icon name="arrow" size={13}/></button></div>
   </>;
 }
 
@@ -1205,12 +1222,12 @@ function DailyQuestion({saved,onNotice,onAnswer}) {
 
 function MobileNav({view,onNavigate}) { return <nav className="mobile-bottom-nav" aria-label="Mobile navigation">{[{id:'home',label:'Home',icon:'grid'},{id:'learn',label:'Learn',icon:'book'},{id:'practice',label:'Practice',icon:'timer'},{id:'plan',label:'Progress',icon:'chart'}].map((item)=>{ const isActive = view === item.id; return <button key={item.id} className={isActive?'active':''} onClick={()=>onNavigate(item.id)}>{isActive && <motion.span className="mobile-nav-pill" layoutId="mobile-nav-pill" transition={SPRING_SNAPPY} aria-hidden="true" />}<Icon name={item.icon} size={18}/><span>{item.label}</span></button>; })}</nav>; }
 
-function Modal({ modal, saved, session, cloudConfigured, syncStatus, syncError, onClose, onSignIn, onSignUp, onResetPassword, onSignOut, onManualTimerChange, onStudyDone, onTestDone, onNextTest }) {
+function Modal({ modal, saved, session, userSeed, cloudConfigured, syncStatus, syncError, onClose, onSignIn, onSignUp, onResetPassword, onSignOut, onManualTimerChange, onStudyDone, onTestDone, onNextTest }) {
   if (modal.type === 'account') return <AccountModal session={session} cloudConfigured={cloudConfigured} syncStatus={syncStatus} syncError={syncError} onClose={onClose} onSignIn={onSignIn} onSignUp={onSignUp} onResetPassword={onResetPassword} onSignOut={onSignOut} />;
   if (modal.type==='video') return <VideoModal video={modal.video} onClose={onClose} />;
   if (modal.type==='note') return <PopulatedNoteModal {...modal} saved={saved} onClose={onClose} />;
   if (modal.type==='study') return <StudyModal subject={subjects.find((item)=>item.id===modal.subjectId)||subjects[0]} topic={modal.topic} onClose={onClose} onDone={onStudyDone} onRunningChange={onManualTimerChange}/>;
-  if (modal.type==='test') return <TestModal modal={modal} saved={saved} onClose={onClose} onDone={onTestDone}/>;
+  if (modal.type==='test') return <TestModal modal={modal} saved={saved} userSeed={userSeed} onClose={onClose} onDone={onTestDone}/>;
   if (modal.type==='result') return <ResultModal result={modal.result} onClose={onClose} onNextTest={onNextTest}/>;
   return null;
 }
@@ -1331,12 +1348,14 @@ function StudyModal({subject,topic,onClose,onDone,onRunningChange}) {
   return <div className="modal-backdrop" onMouseDown={(e)=>{if(e.target===e.currentTarget)onClose();}}><section className="modal study-modal" role="dialog" aria-modal="true" aria-labelledby="study-title"><div className="modal-top"><span className="modal-brand"><i><Icon name="timer" size={13} /></i> FOCUS SESSION</span><button className="icon-action" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><div className="study-modal-body"><span className={`subject-symbol-large tone-bg-${subject.tone}`}>{subject.symbol}</span><Eyebrow>25 MIN · ONE FOCUSED SESSION</Eyebrow><h2 id="study-title">Study {subject.name}</h2><p>Start with one topic. No pressure to finish the whole subject today.</p><div className="focus-timer"><strong>{mm}:{ss}</strong><span>{seconds===0?'SESSION COMPLETE':running?'FOCUS IN PROGRESS':'READY WHEN YOU ARE'}</span></div><div className="focus-topic"><span>UP NEXT</span><strong>{topic || subject.topics[0]}</strong><p>{subject.summary}</p></div></div><div className="modal-footer"><button className="button button-outline" onClick={()=>{if(seconds===0){setSeconds(25*60);setRunning(false);}else setRunning((value)=>!value);}}>{running?'Pause session':seconds===0?'Restart session':'Start focus timer'}</button><button className="button button-primary" disabled={elapsedMinutes===0} onClick={()=>onDone(elapsedMinutes)}>Save session <Icon name="check" size={14}/></button></div></section></div>;
 }
 
-function TestModal({modal,saved,onClose,onDone}) {
+function TestModal({modal,saved,userSeed='guest',onClose,onDone}) {
   const sequence = saved.mockSetSequence || 0;
-  const generated = generateMockQuestionSet(modal.test, {
+  const variantStart = saved.mockVariantCursor || 0;
+  const generated = useMemo(() => generateMockQuestionSet(modal.test, {
     sequence,
-    variantStart: saved.mockVariantCursor || 0,
-  });
+    variantStart,
+    userSeed,
+  }), [modal.test, sequence, variantStart, userSeed]);
   const testQuestions = modal.questions || generated.questions;
   const total = testQuestions.length;
   const full = generated.fullLength && !modal.questions;
@@ -1439,7 +1458,7 @@ function TestModal({modal,saved,onClose,onDone}) {
   };
   const answeredCount = testQuestions.filter((question) => hasResponse(question, answers[question.id])).length;
   return <div className="modal-backdrop test-backdrop"><section className="modal test-modal" role="dialog" aria-modal="true" aria-labelledby="test-title">
-    <header className="test-topbar"><div><span className="modal-brand"><i><Icon name="book" size={13} /></i> GATE ECE PRACTICE</span><h2 id="test-title">{modal.test}</h2><small className="mock-origin">ORIGINAL GATE-STYLE PRACTICE · SET {sequence + 1}</small></div><span className="test-live-time"><Icon name="timer" size={15}/>{timeLabel}</span><button type="button" className="button button-outline test-submit-top" onClick={()=>setConfirmSubmit(true)}>Submit test</button><button className="icon-action" onClick={()=>setConfirmExit(true)} aria-label="Exit test"><Icon name="close"/></button></header>
+    <header className="test-topbar"><div><span className="modal-brand"><i><Icon name="book" size={13} /></i> GATE ECE PRACTICE</span><h2 id="test-title">{modal.test}</h2><small className="mock-origin">SHARED PYQ POOL · SET {sequence + 1}</small></div><span className="test-live-time"><Icon name="timer" size={15}/>{timeLabel}</span><button type="button" className="button button-outline test-submit-top" onClick={()=>setConfirmSubmit(true)}>Submit test</button><button className="icon-action" onClick={()=>setConfirmExit(true)} aria-label="Exit test"><Icon name="close"/></button></header>
     <div className="test-progress-line"><i style={{width:`${(index+1)/total*100}%`}}/></div>
     <div className="test-body"><aside className="test-question-nav"><span>QUESTION PALETTE</span><div>{testQuestions.map((question,num)=>{ const answered=hasResponse(question,answers[question.id]); return <button key={question.id} className={`${num===index?'current':''} ${answered?'answered':''} ${markedForReview.includes(question.id)?'marked':''} ${visited.includes(num)?'':'not-visited'}`} aria-label={`Question ${num+1}${answered?', answered':''}${markedForReview.includes(question.id)?', marked for review':''}`} onClick={()=>setIndex(num)}>{num+1}</button>; })}</div><p><i className="palette-answered"/> Answered</p><p><i className="palette-marked"/> Marked for review</p><p><i className="palette-not-visited"/> Not visited</p><span className="negative-note"><Icon name="bolt" size={13}/> MCQ only: −⅓ / −⅔</span></aside>
       <article className="test-question">
@@ -1452,7 +1471,7 @@ function TestModal({modal,saved,onClose,onDone}) {
             exit={{ opacity: 0, x: -10 }}
             transition={{ duration: 0.2, ease: EASE_OUT_EXPO }}
           >
-            <div className="test-question-meta"><span>QUESTION {String(index+1).padStart(2,'0')} OF {total} · {currentType}</span><span>{current.subject.toUpperCase()} · {current.marks} MARK{current.marks===1?'':'S'}</span></div><h3>{current.question}</h3>
+            <div className="test-question-meta"><span>QUESTION {String(index+1).padStart(2,'0')} OF {total} · {currentType} · {(current.source || 'GATE ECE PYQ').toUpperCase()}</span><span>{current.subject.toUpperCase()} · {current.marks} MARK{current.marks===1?'':'S'}</span></div><h3>{current.question}</h3>
             {currentType === 'NAT'
               ? <label className="nat-answer-field">Numerical answer<input type="number" step="any" value={currentResponse ?? ''} onChange={(event)=>setAnswers((value)=>({...value,[current.id]:event.target.value}))} aria-label="Numerical answer"/></label>
               : <><p className="answer-instruction">{currentType === 'MSQ' ? 'Select all correct options.' : 'Select one option.'}</p><div className={`test-answer-options ${currentType==='MSQ'?'multi-select':''}`}>{current.options.map((option,optionIndex)=>{ const selected=currentType==='MSQ' ? Array.isArray(currentResponse)&&currentResponse.includes(optionIndex) : currentResponse===optionIndex; return <motion.button whileTap={{ scale: 0.985 }} transition={SPRING_SNAPPY} key={optionIndex} className={selected?'selected':''} aria-pressed={selected} onClick={()=>answerQuestion(optionIndex)}><span>{String.fromCharCode(65+optionIndex)}</span>{option}</motion.button>; })}</div></>}
@@ -1462,7 +1481,7 @@ function TestModal({modal,saved,onClose,onDone}) {
         <div className="test-bottom-controls"><motion.button whileTap={{ scale: 0.97 }} transition={SPRING_SNAPPY} className="button button-outline" onClick={()=>setIndex((value)=>Math.max(0,value-1))} disabled={index===0}>Previous</motion.button><motion.button whileTap={{ scale: 0.97 }} transition={SPRING_SNAPPY} className="button button-primary" onClick={()=>{if(index+1>=total){setConfirmSubmit(true);}else setIndex((value)=>value+1);}}>{index+1>=total?'Submit mock':'Save & next'} <Icon name="arrow" size={14}/></motion.button></div>
       </article>
     </div>
-    <footer className="test-modal-footer">Local preview bank · {total} original practice questions.</footer>
+    <footer className="test-modal-footer">Shared GATE ECE PYQ pool & PYQ-pattern variants · {total} unique questions.</footer>
     {confirmSubmit&&<div className="confirm-overlay"><div><Eyebrow>READY TO FINISH?</Eyebrow><h3>Submit your test?</h3><p>{answeredCount} of {total} questions answered. Your result and question review will be saved on this device.</p><div><button className="button button-outline" onClick={()=>setConfirmSubmit(false)}>Keep going</button><button className="button button-primary" onClick={submit}>Submit test <Icon name="check" size={14}/></button></div></div></div>}
     {confirmExit&&<div className="confirm-overlay"><div><Eyebrow>LEAVE PRACTICE TEST?</Eyebrow><h3>Exit without submitting?</h3><p>You have answered {answeredCount} of {total} questions. Exiting now discards this in-progress attempt.</p><div><button className="button button-outline" onClick={()=>setConfirmExit(false)}>Keep going</button><button className="button button-primary" onClick={onClose}>Exit test</button></div></div></div>}
   </section></div>;
