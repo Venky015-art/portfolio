@@ -1792,15 +1792,41 @@ textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--green);
 .planner-controls,
 .week-plan-card,
 .settings-form,
+.formula-card,
+.mistake-card,
+.revision-card,
+.resource-card,
+.question-card,
+.question-review-list details {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 220px;
+}
+
+.content-card,
+.stat-card,
+.daily-plan-card,
+.subject-list-card,
+.filters-card,
+.paper-library,
+.planner-controls,
+.week-plan-card,
+.settings-form,
 .tutor-conversation,
 .study-chart-card,
 .weak-topics-card,
 .subject-analytics,
-.offline-card,
 .exam-chip {
   background: var(--glass-bg);
-  backdrop-filter: var(--glass-blur-sm);
-  -webkit-backdrop-filter: var(--glass-blur-sm);
+  border-color: var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--shadow-xs);
+}
+
+.formula-card,
+.mistake-card,
+.revision-card,
+.resource-card,
+.question-card {
+  background: var(--glass-bg);
   border-color: var(--glass-border);
   box-shadow: var(--glass-highlight), var(--shadow-xs);
 }
@@ -2848,7 +2874,9 @@ textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--green);
   border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow: 0 0 100px rgba(167, 139, 113, 0.2);
   text-align: left;
-  transition: transform 0.35s var(--lux-ease), border-color 0.35s var(--lux-ease);
+  transform: perspective(1200px) rotateY(calc(var(--tilt-x, 0) * 0.45deg)) rotateX(calc(var(--tilt-y, 0) * -0.45deg));
+  will-change: transform;
+  transition: transform 0.25s var(--lux-ease), border-color 0.35s var(--lux-ease);
 }
 
 .lux-central-node:hover {
@@ -2947,9 +2975,9 @@ textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--green);
   gap: 10px;
   padding: 12px;
   border-radius: 20px;
-  background: var(--lux-glass-bg);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: rgba(18, 16, 14, 0.86);
+  transform: translate3d(calc(var(--tilt-x, 0) * 0.6px), calc(var(--tilt-y, 0) * 0.6px), 0);
+  will-change: transform;
   border: 1px solid var(--lux-glass-border);
   text-align: left;
   cursor: pointer;
@@ -3073,9 +3101,7 @@ textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--green);
   gap: 14px;
   padding: 28px 24px;
   border-radius: 28px;
-  background: var(--lux-glass-bg);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: rgba(255, 255, 255, 0.035);
   border: 1px solid var(--lux-glass-border);
   text-align: left;
   cursor: pointer;
@@ -3165,9 +3191,7 @@ textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--green);
   gap: 18px;
   padding: 36px 28px 28px;
   border-radius: 32px;
-  background: var(--lux-glass-bg);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: rgba(255, 255, 255, 0.035);
   border: 1px solid var(--lux-glass-border);
 }
 
@@ -3247,9 +3271,7 @@ textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--green);
   gap: 18px;
   padding: 18px 18px 26px;
   border-radius: 36px;
-  background: var(--lux-glass-bg);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: rgba(255, 255, 255, 0.035);
   border: 1px solid var(--lux-glass-border);
   text-align: left;
   cursor: pointer;

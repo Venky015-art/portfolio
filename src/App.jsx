@@ -1,16 +1,21 @@
 import { Children, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
-import { subjects, resources, questions, officialLinks, pyqYears, pyqPaperSets, pyqInlinePdfUrl } from './data/study';
-import { formulaEntries } from './data/formulas';
-import { generateMockQuestionSet, SUBJECT_TEST_SET_COUNT } from './data/mockTests';
-import { FormulaBook, MistakeNotebook, RevisionPlanner, SettingsView, TutorView } from './components/StudyTools';
-import { LandingPage } from './components/LandingPage';
-import { ScientificCalculator } from './components/ScientificCalculator';
+import { subjects, resources, questions, officialLinks, pyqYears, pyqPaperSets, pyqInlinePdfUrl, SUBJECT_TEST_SET_COUNT } from './data/study';
 import { Icon } from './components/Icon';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AnimatedCounter, AnimatedProgressBar, AutoHeight, CrossfadeStage, EASE_OUT_EXPO, MotionAccordion, PdfSkeleton, SPRING_SNAPPY, SplitMaskLine, VIEWPORT_ONCE } from './components/MotionPrimitives';
 
+const LandingPage = lazy(() => import('./components/LandingPage').then((module) => ({ default: module.LandingPage })));
 const PdfViewer = lazy(() => import('./components/PdfViewer').then((module) => ({ default: module.PdfViewer })));
+const FormulaBook = lazy(() => import('./components/StudyTools').then((module) => ({ default: module.FormulaBook })));
+const MistakeNotebook = lazy(() => import('./components/StudyTools').then((module) => ({ default: module.MistakeNotebook })));
+const RevisionPlanner = lazy(() => import('./components/StudyTools').then((module) => ({ default: module.RevisionPlanner })));
+const SettingsView = lazy(() => import('./components/StudyTools').then((module) => ({ default: module.SettingsView })));
+const TutorView = lazy(() => import('./components/StudyTools').then((module) => ({ default: module.TutorView })));
+const TestModal = lazy(() => import('./components/TestEngine').then((module) => ({ default: module.TestModal })));
+const ResultModal = lazy(() => import('./components/TestEngine').then((module) => ({ default: module.ResultModal })));
+
+const prefetchTestEngine = () => import('./components/TestEngine');
 import { chapters } from './data/curriculum';
 import { getSupabaseClient, supabaseConfigured } from './lib/supabase';
 import { resolveInitialProgress } from './lib/progressSync';
@@ -206,8 +211,8 @@ function App() {
   const [syncError, setSyncError] = useState('');
   const [lastSyncedRevision, setLastSyncedRevision] = useState(0);
   const [syncRetry, setSyncRetry] = useState(0);
-  const [activeSessionSeconds, setActiveSessionSeconds] = useState(0);
   const [manualTimerRunning, setManualTimerRunning] = useState(false);
+  const [searchableFormulas, setSearchableFormulas] = useState(null);
   const searchRef = useRef(null);
   const searchBoxRef = useRef(null);
   const notificationsRef = useRef(null);
@@ -216,6 +221,25 @@ function App() {
   const autoTimerStartRef = useRef(null);
   const pendingAutoMsRef = useRef(0);
   const sessionActiveMsRef = useRef(0);
+  const activeSecondsListenersRef = useRef(new Set());
+  const formulasPromiseRef = useRef(null);
+
+  const ensureFormulasLoaded = useCallback(() => {
+    if (searchableFormulas || formulasPromiseRef.current) return;
+    formulasPromiseRef.current = import('./data/formulas')
+      .then((module) => setSearchableFormulas(module.formulaEntries))
+      .catch(() => { formulasPromiseRef.current = null; });
+  }, [searchableFormulas]);
+
+  const getActiveSessionSeconds = useCallback(() => Math.floor(sessionActiveMsRef.current / 1000), []);
+  const subscribeActiveSeconds = useCallback((listener) => {
+    activeSecondsListenersRef.current.add(listener);
+    return () => activeSecondsListenersRef.current.delete(listener);
+  }, []);
+  const notifyActiveSeconds = useCallback(() => {
+    const secs = Math.floor(sessionActiveMsRef.current / 1000);
+    activeSecondsListenersRef.current.forEach((listener) => listener(secs));
+  }, []);
 
   useEffect(() => {
     if (!supabaseConfigured) {
@@ -371,8 +395,8 @@ function App() {
     pendingAutoMsRef.current = 0;
     sessionActiveMsRef.current = 0;
     autoTimerStartRef.current = null;
-    setActiveSessionSeconds(0);
-  }, [userId]);
+    notifyActiveSeconds();
+  }, [userId, notifyActiveSeconds]);
 
   useEffect(() => {
     if (!autoTimerActive) {
@@ -387,7 +411,7 @@ function App() {
         pendingAutoMsRef.current -= flushMinutes * 60000;
         setSaved((current) => recordAutoStudyMinutes(current, flushMinutes, dayKey(new Date())));
       }
-      setActiveSessionSeconds(Math.floor(sessionActiveMsRef.current / 1000));
+      notifyActiveSeconds();
       return undefined;
     }
 
@@ -404,7 +428,7 @@ function App() {
         pendingAutoMsRef.current -= wholeMinutes * 60000;
         setSaved((current) => recordAutoStudyMinutes(current, wholeMinutes, dayKey(new Date())));
       }
-      setActiveSessionSeconds(Math.floor(sessionActiveMsRef.current / 1000));
+      notifyActiveSeconds();
     };
 
     if (document.visibilityState === 'visible') {
@@ -635,42 +659,53 @@ function App() {
     const term = query.trim().toLowerCase();
     if (!term) return [];
     const items = [];
-    subjects.forEach((item) => {
+    for (const item of subjects) {
+      if (items.length >= 8) break;
       if (`${item.name} ${item.short} ${item.description}`.toLowerCase().includes(term)) {
         items.push({ id: `sub:${item.id}`, group: 'Syllabus', title: item.name, subtitle: `${item.topics.length} topics · ${item.weight}`, action: () => openSubject(item.id, 'syllabus') });
       }
-      item.topics.forEach((topic) => {
+      for (const topic of item.topics) {
+        if (items.length >= 8) break;
         if (topic.toLowerCase().includes(term)) {
           items.push({ id: `top:${item.id}:${topic}`, group: 'Topic', title: topic, subtitle: `${item.name} · Syllabus`, action: () => openSubject(item.id, 'syllabus') });
         }
-      });
-    });
-    formulaEntries.forEach((entry) => {
-      if (`${entry.label} ${entry.topic} ${entry.subject} ${entry.expression}`.toLowerCase().includes(term)) {
-        items.push({ id: `frm:${entry.id}`, group: 'Formula', title: entry.label, subtitle: `${entry.subject} · ${entry.expression}`, action: () => navigate('formulas') });
       }
-    });
-    resources.forEach((resource) => {
-      const label = resource.videoTitle || resource.channel;
-      if (`${label} ${resource.subject} ${resource.note}`.toLowerCase().includes(term)) {
-        items.push({
-          id: `vid:${resource.subject}:${resource.channel}`,
-          group: 'Video',
-          title: label,
-          subtitle: `${resource.subject} · ${resource.channel}`,
-          action: () => resource.videoId
-            ? setModal({ type: 'video', video: { id: resource.videoId, kind: 'video', title: resource.videoTitle, channel: resource.channel, fallbackUrl: `https://www.youtube.com/watch?v=${resource.videoId}` } })
-            : navigate('resources'),
-        });
+    }
+    if (items.length < 8 && searchableFormulas) {
+      for (const entry of searchableFormulas) {
+        if (items.length >= 8) break;
+        if (`${entry.label} ${entry.topic} ${entry.subject} ${entry.expression}`.toLowerCase().includes(term)) {
+          items.push({ id: `frm:${entry.id}`, group: 'Formula', title: entry.label, subtitle: `${entry.subject} · ${entry.expression}`, action: () => navigate('formulas') });
+        }
       }
-    });
-    questions.forEach((q) => {
-      if (`${q.subject} ${q.topic} ${q.question}`.toLowerCase().includes(term)) {
-        items.push({ id: `q:${q.id}`, group: 'Practice', title: q.question, subtitle: `${q.subject} · ${q.topic}`, action: () => navigate('pyq') });
+    }
+    if (items.length < 8) {
+      for (const resource of resources) {
+        if (items.length >= 8) break;
+        const label = resource.videoTitle || resource.channel;
+        if (`${label} ${resource.subject} ${resource.note}`.toLowerCase().includes(term)) {
+          items.push({
+            id: `vid:${resource.subject}:${resource.channel}`,
+            group: 'Video',
+            title: label,
+            subtitle: `${resource.subject} · ${resource.channel}`,
+            action: () => resource.videoId
+              ? setModal({ type: 'video', video: { id: resource.videoId, kind: 'video', title: resource.videoTitle, channel: resource.channel, fallbackUrl: `https://www.youtube.com/watch?v=${resource.videoId}` } })
+              : navigate('resources'),
+          });
+        }
       }
-    });
+    }
+    if (items.length < 8) {
+      for (const q of questions) {
+        if (items.length >= 8) break;
+        if (`${q.subject} ${q.topic} ${q.question}`.toLowerCase().includes(term)) {
+          items.push({ id: `q:${q.id}`, group: 'Practice', title: q.question, subtitle: `${q.subject} · ${q.topic}`, action: () => navigate('pyq') });
+        }
+      }
+    }
     return items.slice(0, 8);
-  }, [query]);
+  }, [query, searchableFormulas]);
   const submitSearch = (event) => {
     event.preventDefault();
     if (searchResults.length) {
@@ -764,12 +799,14 @@ function App() {
   return (
     <MotionConfig reducedMotion="user">
     {view === 'landing' ? (
-      <LandingPage
-        session={session}
-        onEnterWorkspace={navigate}
-        onOpenAccount={() => setModal({ type: 'account' })}
-        onNotice={setNotice}
-      />
+      <Suspense fallback={<div className="luxury-landing bg-dots" style={{ minHeight: '100vh' }} />}>
+        <LandingPage
+          session={session}
+          onEnterWorkspace={navigate}
+          onOpenAccount={() => setModal({ type: 'account' })}
+          onNotice={setNotice}
+        />
+      </Suspense>
     ) : (
     <div className={`app-shell ${dark ? 'theme-dark' : ''}`}>
       <Sidebar view={view} onNavigate={navigate} open={sidebarOpen} onClose={() => setSidebarOpen(false)} session={session} syncStatus={syncStatus} onAccount={() => setModal({ type: 'account' })} />
@@ -782,8 +819,8 @@ function App() {
               <input
                 ref={searchRef}
                 value={query}
-                onFocus={() => setSearchOpen(true)}
-                onChange={(event) => { setQuery(event.target.value); setSearchOpen(true); }}
+                onFocus={() => { setSearchOpen(true); ensureFormulasLoaded(); }}
+                onChange={(event) => { setQuery(event.target.value); setSearchOpen(true); ensureFormulasLoaded(); }}
                 placeholder="Search topics, formulas, PYQs…"
                 aria-label="Search study content"
                 aria-expanded={searchOpen && query.trim().length > 0}
@@ -878,13 +915,13 @@ function App() {
         <div className="page-content">
           <ErrorBoundary resetKey={activeErrorKey} onResetHome={() => navigate('home')}>
             <div key={view} className="view-stage">
-              {view === 'home' && <HomeView saved={saved} saveLabel={syncLabel} loadingStats={syncStatus === 'loading'} autoTimerActive={autoTimerActive} activeSessionSeconds={activeSessionSeconds} onNavigate={navigate} onStudy={startStudying} onSubject={openSubject} onNotice={setNotice} onDailyAnswer={(answer) => setSaved((current) => ({ ...current, answeredQuestions: [...current.answeredQuestions.filter((item) => item.id !== answer.id), answer] }))} onDailyTargetToggle={toggleDailyTarget} />}
+              {view === 'home' && <HomeView saved={saved} saveLabel={syncLabel} loadingStats={syncStatus === 'loading'} autoTimerActive={autoTimerActive} subscribeActiveSeconds={subscribeActiveSeconds} getActiveSessionSeconds={getActiveSessionSeconds} onNavigate={navigate} onStudy={startStudying} onSubject={openSubject} onNotice={setNotice} onDailyAnswer={(answer) => setSaved((current) => ({ ...current, answeredQuestions: [...current.answeredQuestions.filter((item) => item.id !== answer.id), answer] }))} onDailyTargetToggle={toggleDailyTarget} />}
               {view === 'learn' && (
                 <>
                   <HubTabs label="Learn tools" tabs={learnTabs} active={learnTab} onChange={(tab) => { if (tab === 'formulas') setFormulaRequest((current) => ({ subject: 'all', signal: current.signal + 1 })); setLearnTab(tab); }} />
                   <div key={learnTab} className="tab-stage">
                     {learnTab === 'syllabus' && <SyllabusView saved={saved} subject={subject} onSelect={setSelectedSubject} onComplete={markSubjectComplete} onStudy={startStudying} onTopicComplete={markTopicComplete} />}
-                    {learnTab === 'formulas' && <FormulaBook saved={saved} initialSubject={formulaRequest.subject} subjectSignal={formulaRequest.signal} onBookmark={(item) => toggleBookmark(item.id, item)} onRevised={(item) => { setSaved((current) => ({ ...current, revisedFormulas: current.revisedFormulas.includes(item.id) ? current.revisedFormulas : [...current.revisedFormulas, item.id] })); addRevisionCard('formula', item.id, item.label, item.subjectId, item.topic); }} />}
+                    {learnTab === 'formulas' && <Suspense fallback={<section className="content-card"><p className="heading-copy">Loading formula book…</p></section>}><FormulaBook saved={saved} initialSubject={formulaRequest.subject} subjectSignal={formulaRequest.signal} onBookmark={(item) => toggleBookmark(item.id, item)} onRevised={(item) => { setSaved((current) => ({ ...current, revisedFormulas: current.revisedFormulas.includes(item.id) ? current.revisedFormulas : [...current.revisedFormulas, item.id] })); addRevisionCard('formula', item.id, item.label, item.subjectId, item.topic); }} /></Suspense>}
                     {learnTab === 'resources' && <ResourcesView onPlay={(video) => setModal({ type: 'video', video })} />}
                   </div>
                 </>
@@ -893,24 +930,24 @@ function App() {
                 <>
                   <HubTabs label="Practice tools" tabs={practiceTabs} active={practiceTab} onChange={setPracticeTab} />
                   <div key={practiceTab} className="tab-stage">
-                    {practiceTab === 'tests' && <TestsView saved={saved} onStart={startTest} onReview={(result) => setModal({ type: 'result', result })} />}
+                    {practiceTab === 'tests' && <TestsView saved={saved} onStart={startTest} onPrefetchTest={prefetchTestEngine} onReview={(result) => setModal({ type: 'result', result })} />}
                     {practiceTab === 'pyq' && <PyqView saved={saved} initialQuery={query} onBookmark={toggleBookmark} onTest={startTest} />}
-                    {practiceTab === 'mistakes' && <MistakeNotebook saved={saved} onResolve={setMistakeResolved} onNote={saveMistakeNote} onReattempt={reattemptMistake} onSchedule={(item) => addRevisionCard('mistake', item.id, item.question, item.subjectId, item.topic)} />}
+                    {practiceTab === 'mistakes' && <Suspense fallback={<section className="content-card"><p className="heading-copy">Loading mistake notebook…</p></section>}><MistakeNotebook saved={saved} onResolve={setMistakeResolved} onNote={saveMistakeNote} onReattempt={reattemptMistake} onSchedule={(item) => addRevisionCard('mistake', item.id, item.question, item.subjectId, item.topic)} /></Suspense>}
                   </div>
                 </>
               )}
-              {view === 'tutor' && <TutorView saved={saved} accountEmail={session?.user?.email} cloudConfigured={supabaseConfigured} onSaveMessages={(tutorMessages) => setSaved((current) => ({ ...current, tutorMessages }))} />}
+              {view === 'tutor' && <Suspense fallback={<section className="content-card"><p className="heading-copy">Loading AI study tutor…</p></section>}><TutorView saved={saved} accountEmail={session?.user?.email} cloudConfigured={supabaseConfigured} onSaveMessages={(tutorMessages) => setSaved((current) => ({ ...current, tutorMessages }))} /></Suspense>}
               {view === 'plan' && (
                 <>
                   <HubTabs label="Plan and progress tools" tabs={planTabs} active={planTab} onChange={setPlanTab} />
                   <div key={planTab} className="tab-stage">
                     {planTab === 'progress' && <ProgressView saved={saved} onNavigate={navigate} onSubject={(id) => openSubject(id, 'syllabus')} />}
                     {planTab === 'planner' && <PlannerView saved={saved} onTarget={setTarget} onDailyGoal={setDailyGoal} onNavigate={navigate} onSubject={(id) => openSubject(id, 'syllabus')} />}
-                    {planTab === 'revision' && <RevisionPlanner saved={saved} onReview={reviewRevisionCard} onAddTopic={() => { const subjectWithTopic = subjects.find((item) => item.topics.some((topic) => saved.completedSubjects.includes(item.id) || saved.completedTopics.includes(`${item.id}:${topic}`))); if (subjectWithTopic) { const topic = subjectWithTopic.topics.find((item) => saved.completedSubjects.includes(subjectWithTopic.id) || saved.completedTopics.includes(`${subjectWithTopic.id}:${item}`)); addRevisionCard('topic', `${subjectWithTopic.id}:${topic}`, topic, subjectWithTopic.id, topic); } else setNotice('Mark a syllabus topic complete before scheduling it.'); }} onScheduleMistake={() => { const mistake = saved.mistakes.find((item) => !item.resolved); if (mistake) addRevisionCard('mistake', mistake.id, mistake.question, mistake.subjectId, mistake.topic); else setNotice('No unresolved mistakes to schedule yet.'); }} />}
+                    {planTab === 'revision' && <Suspense fallback={<section className="content-card"><p className="heading-copy">Loading revision planner…</p></section>}><RevisionPlanner saved={saved} onReview={reviewRevisionCard} onAddTopic={() => { const subjectWithTopic = subjects.find((item) => item.topics.some((topic) => saved.completedSubjects.includes(item.id) || saved.completedTopics.includes(`${item.id}:${topic}`))); if (subjectWithTopic) { const topic = subjectWithTopic.topics.find((item) => saved.completedSubjects.includes(subjectWithTopic.id) || saved.completedTopics.includes(`${subjectWithTopic.id}:${item}`)); addRevisionCard('topic', `${subjectWithTopic.id}:${topic}`, topic, subjectWithTopic.id, topic); } else setNotice('Mark a syllabus topic complete before scheduling it.'); }} onScheduleMistake={() => { const mistake = saved.mistakes.find((item) => !item.resolved); if (mistake) addRevisionCard('mistake', mistake.id, mistake.question, mistake.subjectId, mistake.topic); else setNotice('No unresolved mistakes to schedule yet.'); }} /></Suspense>}
                   </div>
                 </>
               )}
-              {view === 'settings' && <SettingsView saved={saved} dark={dark} accountEmail={session?.user?.email} cloudConfigured={supabaseConfigured} onTheme={() => setDark((value) => !value)} onSave={(profile) => { setSaved((current) => ({ ...current, profile, dailyGoal: profile.preferredHours })); setNotice(session ? 'Preferences saved and syncing to your account.' : 'Preferences saved on this device.'); }} />}
+              {view === 'settings' && <Suspense fallback={<section className="content-card"><p className="heading-copy">Loading settings…</p></section>}><SettingsView saved={saved} dark={dark} accountEmail={session?.user?.email} cloudConfigured={supabaseConfigured} onTheme={() => setDark((value) => !value)} onSave={(profile) => { setSaved((current) => ({ ...current, profile, dailyGoal: profile.preferredHours })); setNotice(session ? 'Preferences saved and syncing to your account.' : 'Preferences saved on this device.'); }} /></Suspense>}
             </div>
           </ErrorBoundary>
         </div>
@@ -983,31 +1020,60 @@ function PageHeading({ eyebrow, title, copy, action }) {
   return <div className="page-heading"><div><Eyebrow as="p">{eyebrow}</Eyebrow><h1>{title}</h1>{copy && <p className="heading-copy">{copy}</p>}</div>{action}</div>;
 }
 
-function HomeView({ saved, saveLabel, loadingStats = false, autoTimerActive = false, activeSessionSeconds = 0, onNavigate, onStudy, onSubject, onNotice, onDailyAnswer, onDailyTargetToggle }) {
-  const doneCount = subjects.filter((item) => getSubjectProgress(item, saved) === 100).length;
-  const streak = getStudyStreak(saved.studySessions);
-  const subjectProgress = getOverallProgress(saved);
-  const questionsAttempted = saved.answeredQuestions.length + saved.tests.reduce((total, test) => total + test.attempted, 0);
-  const questionsCorrect = saved.answeredQuestions.filter((item) => item.correct).length + saved.tests.reduce((total, test) => total + test.correct, 0);
-  const accuracy = questionsAttempted ? Math.round((questionsCorrect / questionsAttempted) * 100) : null;
-  const lastAccessed = saved.lastAccessed && subjects.find((item) => item.id === saved.lastAccessed.subjectId);
-  const nextSubject = lastAccessed || subjects.find((item) => getSubjectProgress(item, saved) < 100) || subjects[0];
-  const nextTopic = saved.lastAccessed?.topic || getNextTopic(nextSubject, saved);
-  const prioritySubject = subjects.find((item) => saved.profile?.priorities?.includes(item.id) && getSubjectProgress(item, saved) < 100);
-  const coreSubject = prioritySubject || subjects.find((item) => !['maths', 'aptitude'].includes(item.id) && getSubjectProgress(item, saved) < 100) || subjects.find((item) => !['maths', 'aptitude'].includes(item.id)) || subjects[0];
-  const todayTargets = [
-    { id: 'maths', subject: subjects.find((item) => item.id === 'maths'), minutes: 45 },
-    { id: 'core', subject: coreSubject, minutes: 60 },
-    { id: 'aptitude', subject: subjects.find((item) => item.id === 'aptitude'), minutes: 30 },
-  ].map((target) => ({ ...target, topic: getNextTopic(target.subject, saved), key: `${dayKey(new Date())}:${target.id}` }));
-  const day = new Intl.DateTimeFormat('en-IN', { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date());
+function LiveSessionStatus({ autoTimerActive, weeklyTotal, subscribeActiveSeconds, getActiveSessionSeconds }) {
+  const [seconds, setSeconds] = useState(getActiveSessionSeconds);
+  useEffect(() => {
+    setSeconds(getActiveSessionSeconds());
+    return subscribeActiveSeconds(setSeconds);
+  }, [getActiveSessionSeconds, subscribeActiveSeconds]);
+  if (!autoTimerActive) {
+    return <span className="hero-activity-status">{weeklyTotal ? 'Time logged' : 'No sessions yet'}</span>;
+  }
+  return <span className="hero-activity-status is-live"><i className="live-dot" aria-hidden="true" />Live · {formatElapsedTimer(seconds)}</span>;
+}
+
+function HomeView({ saved, saveLabel, loadingStats = false, autoTimerActive = false, subscribeActiveSeconds, getActiveSessionSeconds, onNavigate, onStudy, onSubject, onNotice, onDailyAnswer, onDailyTargetToggle }) {
+  const { doneCount, streak, subjectProgress, questionsAttempted, questionsCorrect, accuracy, nextSubject, nextTopic, todayTargets, weeklyMinutes, weeklyTotal, busiestDay, todayIndex, dueRevisions, day } = useMemo(() => {
+    const completed = subjects.filter((item) => getSubjectProgress(item, saved) === 100).length;
+    const currentStreak = getStudyStreak(saved.studySessions);
+    const overall = getOverallProgress(saved);
+    const attempted = saved.answeredQuestions.length + saved.tests.reduce((total, test) => total + test.attempted, 0);
+    const correct = saved.answeredQuestions.filter((item) => item.correct).length + saved.tests.reduce((total, test) => total + test.correct, 0);
+    const acc = attempted ? Math.round((correct / attempted) * 100) : null;
+    const lastAccessed = saved.lastAccessed && subjects.find((item) => item.id === saved.lastAccessed.subjectId);
+    const upcomingSubject = lastAccessed || subjects.find((item) => getSubjectProgress(item, saved) < 100) || subjects[0];
+    const upcomingTopic = saved.lastAccessed?.topic || getNextTopic(upcomingSubject, saved);
+    const prioritySubject = subjects.find((item) => saved.profile?.priorities?.includes(item.id) && getSubjectProgress(item, saved) < 100);
+    const coreSubject = prioritySubject || subjects.find((item) => !['maths', 'aptitude'].includes(item.id) && getSubjectProgress(item, saved) < 100) || subjects.find((item) => !['maths', 'aptitude'].includes(item.id)) || subjects[0];
+    const now = new Date();
+    const today = dayKey(now);
+    const targets = [
+      { id: 'maths', subject: subjects.find((item) => item.id === 'maths'), minutes: 45 },
+      { id: 'core', subject: coreSubject, minutes: 60 },
+      { id: 'aptitude', subject: subjects.find((item) => item.id === 'aptitude'), minutes: 30 },
+    ].map((target) => ({ ...target, topic: getNextTopic(target.subject, saved), key: `${today}:${target.id}` }));
+    const weekMins = getWeekStudyMinutes(saved.studySessions);
+    const weekSum = weekMins.reduce((total, minutes) => total + minutes, 0);
+    const revisionsDue = (saved.revisionCards || []).filter((item) => item.dueDate <= today).length;
+    return {
+      doneCount: completed,
+      streak: currentStreak,
+      subjectProgress: overall,
+      questionsAttempted: attempted,
+      questionsCorrect: correct,
+      accuracy: acc,
+      nextSubject: upcomingSubject,
+      nextTopic: upcomingTopic,
+      todayTargets: targets,
+      weeklyMinutes: weekMins,
+      weeklyTotal: weekSum,
+      busiestDay: Math.max(...weekMins, 1),
+      todayIndex: (now.getDay() + 6) % 7,
+      dueRevisions: revisionsDue,
+      day: new Intl.DateTimeFormat('en-IN', { weekday: 'long', month: 'long', day: 'numeric' }).format(now),
+    };
+  }, [saved]);
   const weekDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  const weeklyMinutes = getWeekStudyMinutes(saved.studySessions);
-  const weeklyTotal = weeklyMinutes.reduce((total, minutes) => total + minutes, 0);
-  const busiestDay = Math.max(...weeklyMinutes, 1);
-  const todayIndex = (new Date().getDay() + 6) % 7;
-  const todayKey = dayKey(new Date());
-  const dueRevisions = (saved.revisionCards || []).filter((item) => item.dueDate <= todayKey).length;
   return <>
     {saved.profile?.reminders && dueRevisions > 0 && <button className="revision-reminder" onClick={()=>onNavigate('revision')}><span><Icon name="calendar" size={16}/></span><strong>{dueRevisions} revision {dueRevisions===1?'item is':'items are'} due today.</strong><span>Open your revision plan <Icon name="arrow" size={13}/></span></button>}
     <div className="welcome-line"><span>{day}</span><span className="welcome-message">Today’s GATE ECE study plan</span></div>
@@ -1026,7 +1092,7 @@ function HomeView({ saved, saveLabel, loadingStats = false, autoTimerActive = fa
         <motion.div className="hero-trust" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.4, delay: 0.34 }}>2007–2026 PYQs <span>·</span> 20 Subject sets <span>·</span> Video lessons</motion.div>
       </div>
       <motion.section className="hero-activity" aria-label="Weekly study activity" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.42, delay: 0.16, ease: EASE_OUT_EXPO }}>
-        <div className="hero-activity-heading"><div><span>Study this week</span><strong>{weeklyTotal >= 60 ? `${Math.floor(weeklyTotal / 60)}h ${weeklyTotal % 60}m` : <><AnimatedCounter value={weeklyTotal} suffix=" min" /></>}</strong></div>{autoTimerActive ? <span className="hero-activity-status is-live"><i className="live-dot" aria-hidden="true" />Live · {formatElapsedTimer(activeSessionSeconds)}</span> : <span className="hero-activity-status">{weeklyTotal ? 'Time logged' : 'No sessions yet'}</span>}</div>
+        <div className="hero-activity-heading"><div><span>Study this week</span><strong>{weeklyTotal >= 60 ? `${Math.floor(weeklyTotal / 60)}h ${weeklyTotal % 60}m` : <><AnimatedCounter value={weeklyTotal} suffix=" min" /></>}</strong></div><LiveSessionStatus autoTimerActive={autoTimerActive} weeklyTotal={weeklyTotal} subscribeActiveSeconds={subscribeActiveSeconds} getActiveSessionSeconds={getActiveSessionSeconds} /></div>
         <div className="hero-week-chart" role="img" aria-label={`Study time this week: ${weeklyTotal} minutes across seven days`}>
           {weeklyMinutes.map((minutes, index) => {
             const height = minutes ? Math.max(10, Math.round(minutes / busiestDay * 100)) : 0;
@@ -1149,8 +1215,11 @@ function PyqView({ saved, initialQuery, onBookmark, onTest }) {
   const [paperSet,setPaperSet]=useState('Main paper');
   const [search,setSearch]=useState(initialQuery);
   useEffect(()=>setSearch(initialQuery),[initialQuery]);
-  const topics = subjectFilter==='All subjects' ? [...new Set(questions.map((q)=>q.topic))] : [...new Set(questions.filter((q)=>q.subject===subjectFilter).map((q)=>q.topic))];
-  const filtered = questions.filter((q)=> (subjectFilter==='All subjects'||q.subject===subjectFilter)&&(topicFilter==='All topics'||q.topic===topicFilter)&&(difficultyFilter==='All levels'||q.difficulty===difficultyFilter)&&(marksFilter==='Any marks'||String(q.marks)===marksFilter)&&(typeFilter==='Any type'||(q.type||'MCQ')===typeFilter)&&(!search||`${q.subject} ${q.topic} ${q.question}`.toLowerCase().includes(search.toLowerCase())));
+  const topics = useMemo(() => (subjectFilter==='All subjects' ? [...new Set(questions.map((q)=>q.topic))] : [...new Set(questions.filter((q)=>q.subject===subjectFilter).map((q)=>q.topic))]), [subjectFilter]);
+  const filtered = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return questions.filter((q)=> (subjectFilter==='All subjects'||q.subject===subjectFilter)&&(topicFilter==='All topics'||q.topic===topicFilter)&&(difficultyFilter==='All levels'||q.difficulty===difficultyFilter)&&(marksFilter==='Any marks'||String(q.marks)===marksFilter)&&(typeFilter==='Any type'||(q.type||'MCQ')===typeFilter)&&(!term||`${q.subject} ${q.topic} ${q.question}`.toLowerCase().includes(term)));
+  }, [subjectFilter, topicFilter, difficultyFilter, marksFilter, typeFilter, search]);
   const paperSets=pyqPaperSets(archiveYear);
   const inlinePdfUrl=pyqInlinePdfUrl(archiveYear,paperSet);
   const example = () => { setSearch('MOSFET');setSubjectFilter('Electronic Devices');setTopicFilter('All topics'); };
@@ -1161,9 +1230,10 @@ function PyqView({ saved, initialQuery, onBookmark, onTest }) {
     <div className="question-list">{filtered.map((item,index)=><article className="question-card" key={item.id}><div className="question-number">{String(index+1).padStart(2,'0')}</div><div className="question-content"><div className="question-tags"><span>{item.subject}</span><span>{item.topic}</span><span>{item.type||'MCQ'}</span><span className={`difficulty-${item.difficulty.toLowerCase()}`}>{item.difficulty}</span></div><p>{item.question}</p>{item.options?.length>0?<div className="question-options">{item.options.map((option,optionIndex)=><span key={optionIndex}><i>{String.fromCharCode(65+optionIndex)}</i>{option}</span>)}</div>:<p className="nat-preview-note">Enter a numerical answer during practice.</p>}<MotionAccordion summary="View solution" className="solution-details"><p>{item.solution}</p></MotionAccordion></div><div className="question-side"><span>{item.marks} MARK{item.marks===1?'':'S'}</span><small>Original practice</small><button className={`bookmark-button ${saved.bookmarks.includes(item.id)?'is-bookmarked':''}`} onClick={()=>onBookmark(item.id)} aria-label="Bookmark question"><Icon name="bookmark" size={16}/></button></div></article>)}{filtered.length===0&&<div className="empty-state"><span className="empty-search"><Icon name="search" size={22}/></span><h3>No tagged questions match “{search || subjectFilter}”.</h3><p>Full 2007–2026 papers are available in the PDF archive above. Clear filters here to browse all local topic-tagged practice examples.</p></div>}</div>
   </>;
 }
-function TestsView({ saved, onStart, onReview }) {
+function TestsView({ saved, onStart, onPrefetchTest, onReview }) {
   const latest=saved.tests[0];
   const [selectedSet, setSelectedSet] = useState('auto');
+  useEffect(() => { onPrefetchTest?.(); }, [onPrefetchTest]);
   return <><PageHeading eyebrow="BUILT FOR EXAM DAY" title="Practice for exam day" copy="Choose a subject test (20 unique PYQ sets per subject) or a timed 65-question simulation—100% drawn from previous GATE ECE & GA questions." action={<span className="free-badge">No paywall</span>} />
     <section className="full-mock-banner"><div className="mock-banner-art"><span>65</span><i>Q</i></div><div className="mock-banner-content"><Eyebrow>TIMED PYQ SIMULATION</Eyebrow><h2>65-question mock test</h2><p>Three-hour exam simulation built strictly from previous GATE ECE &amp; GA questions, uniquely ordered for every learner and attempt.</p><div className="mock-specs"><span><Icon name="timer" size={14}/> 3-hour timer</span><span><Icon name="bolt" size={14}/> MCQ negative marking</span><span><Icon name="chart" size={14}/> Detailed analysis</span><span><Icon name="check" size={14}/> Auto-submit</span></div></div><button className="button button-primary" onClick={()=>onStart('65-question practice simulation')}>Start practice set <Icon name="arrow" size={15}/></button><div className="mock-banner-grid"/></section>
     <div className="tests-layout"><section className="content-card subject-tests-card"><div className="section-heading"><div><p className="eyebrow">20 PYQ SETS PER SUBJECT</p><h2>Subject tests</h2></div><div className="subject-tests-controls"><span className="test-duration-label">10 PYQS · 20 MIN</span><label className="subject-set-picker"><span>Set</span><select aria-label="Select subject test set" value={selectedSet} onChange={(event)=>setSelectedSet(event.target.value)}><option value="auto">Auto (next set)</option>{Array.from({ length: SUBJECT_TEST_SET_COUNT }, (_, idx) => <option key={idx + 1} value={String(idx + 1)}>Set {idx + 1} of {SUBJECT_TEST_SET_COUNT}</option>)}</select></label></div></div><p className="section-intro">Every subject features {SUBJECT_TEST_SET_COUNT} distinct sets drawn exclusively from verified GATE previous year questions.</p><div className="test-subject-grid">{subjects.map((item)=>{ const nextSet = ((saved.subjectSetSequences?.[item.id] || 0) % SUBJECT_TEST_SET_COUNT) + 1; const activeSet = selectedSet === 'auto' ? nextSet : Number(selectedSet); return <button className="test-subject" key={item.id} onClick={()=>onStart(`${item.name} subject test`, null, activeSet, item.id)}><span className={`mini-subject-icon tone-${item.tone}`}>{item.symbol}</span><span><strong>{item.name}</strong><small>Set {activeSet} of {SUBJECT_TEST_SET_COUNT} · 10 GATE PYQs</small></span><span className="test-arrow"><Icon name="arrow" size={14}/></span></button>; })}</div></section>
@@ -1244,8 +1314,8 @@ function Modal({ modal, saved, session, userSeed, cloudConfigured, syncStatus, s
   if (modal.type === 'account') return <AccountModal session={session} cloudConfigured={cloudConfigured} syncStatus={syncStatus} syncError={syncError} onClose={onClose} onSignIn={onSignIn} onSignUp={onSignUp} onResetPassword={onResetPassword} onSignOut={onSignOut} />;
   if (modal.type==='video') return <VideoModal video={modal.video} onClose={onClose} />;
   if (modal.type==='study') return <StudyModal subject={subjects.find((item)=>item.id===modal.subjectId)||subjects[0]} topic={modal.topic} onClose={onClose} onDone={onStudyDone} onRunningChange={onManualTimerChange} onNavigate={onNavigate} onOpenSubject={onOpenSubject} onStartTest={onStartTest} onPlayVideo={onPlayVideo} />;
-  if (modal.type==='test') return <TestModal modal={modal} saved={saved} userSeed={userSeed} onClose={onClose} onDone={onTestDone}/>;
-  if (modal.type==='result') return <ResultModal result={modal.result} onClose={onClose} onNextTest={onNextTest}/>;
+  if (modal.type==='test') return <Suspense fallback={<div className="modal-backdrop"><section className="modal"><div className="modal-top"><span className="modal-brand">PREPARING TEST ENGINE…</span></div></section></div>}><TestModal modal={modal} saved={saved} userSeed={userSeed} onClose={onClose} onDone={onTestDone}/></Suspense>;
+  if (modal.type==='result') return <Suspense fallback={<div className="modal-backdrop"><section className="modal"><div className="modal-top"><span className="modal-brand">LOADING TEST REVIEW…</span></div></section></div>}><ResultModal result={modal.result} onClose={onClose} onNextTest={onNextTest}/></Suspense>;
   return null;
 }
 
@@ -1308,27 +1378,6 @@ function AccountModal({ session, cloudConfigured, syncStatus, syncError, onClose
   return <div className="modal-backdrop" onMouseDown={closeOnBackdrop}><section className="modal account-modal" role="dialog" aria-modal="true" aria-labelledby="account-title"><div className="modal-top"><span className="modal-brand"><i><Icon name="user" size={13}/></i> ACCOUNT SYNC</span><button className="icon-action" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><div className="account-modal-body"><AutoHeight><div className="account-morph-inner"><Eyebrow>YOUR PREPARATION, SAVED</Eyebrow>{mode !== 'reset' && <div className={`auth-segmented ${mode === 'signup' ? 'is-signup' : ''}`} role="tablist" aria-label="Authentication mode"><button type="button" role="tab" aria-selected={mode === 'signin'} className={mode === 'signin' ? 'active' : ''} onClick={() => switchMode('signin')}>{mode === 'signin' && <motion.span className="auth-segmented-thumb" layoutId="auth-mode-pill" transition={SPRING_SNAPPY} aria-hidden="true" />}<span>Sign in</span></button><button type="button" role="tab" aria-selected={mode === 'signup'} className={mode === 'signup' ? 'active' : ''} onClick={() => switchMode('signup')}>{mode === 'signup' && <motion.span className="auth-segmented-thumb" layoutId="auth-mode-pill" transition={SPRING_SNAPPY} aria-hidden="true" />}<span>Create account</span></button></div>}<div key={mode} className="auth-heading-crossfade"><h2 id="account-title">{formTitle}</h2><p>{formCopy}</p></div><form className="account-form" onSubmit={submit}><label>Email address<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" placeholder="you@example.com" required /></label>{mode !== 'reset' && <label className="auth-field-enter">Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} minLength={8} placeholder="At least 8 characters" required /></label>}<button className="button button-primary full-button" type="submit" disabled={working}>{working ? 'Please wait…' : mode === 'signup' ? 'Create account' : mode === 'reset' ? 'Send reset email' : 'Sign in'} <Icon name="arrow" size={14}/></button></form>{message && <p className="account-form-message auth-field-enter" role="status">{message}</p>}{error && <p className="account-form-error auth-field-enter" role="alert">{error}</p>}<div className="account-mode-links">{mode === 'signin' ? <><button type="button" onClick={() => switchMode('signup')}>Need an account? Sign up</button><button type="button" onClick={() => switchMode('reset')}>Forgot password?</button></> : <button type="button" onClick={() => switchMode('signin')}>Back to sign in</button>}</div><p className="account-local-note">Your current browser copy stays available if you are offline.</p></div></AutoHeight></div></section></div>;
 }
 
-function hasResponse(question, response) {
-  if (response === undefined || response === null) return false;
-  if (question.type === 'MSQ') return Array.isArray(response) && response.length > 0;
-  if (question.type === 'NAT') return String(response).trim() !== '';
-  return true;
-}
-
-function isCorrectAnswer(question, response) {
-  if (!hasResponse(question, response)) return false;
-  if (question.type === 'MSQ') {
-    return Array.isArray(response)
-      && response.length === question.answer.length
-      && response.every((choice) => question.answer.includes(choice));
-  }
-  if (question.type === 'NAT') {
-    const value = Number(response);
-    return Number.isFinite(value) && Math.abs(value - question.answer) <= (question.tolerance ?? 0);
-  }
-  return response === question.answer;
-}
-
 function VideoModal({ video, onClose }) {
   useEffect(() => {
     const closeOnEscape = (event) => { if (event.key === 'Escape') onClose(); };
@@ -1354,166 +1403,6 @@ function StudyModal({subject,topic,onClose,onDone,onRunningChange,onNavigate,onO
   const mm=String(Math.floor(seconds/60)).padStart(2,'0');const ss=String(seconds%60).padStart(2,'0');
   const elapsedMinutes=Math.floor((25*60-seconds)/60);
   return <div className="modal-backdrop" onMouseDown={(e)=>{if(e.target===e.currentTarget)onClose();}}><section className="modal study-modal" role="dialog" aria-modal="true" aria-labelledby="study-title"><div className="modal-top"><span className="modal-brand"><i><Icon name="timer" size={13} /></i> FOCUS SESSION</span><button className="icon-action" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><div className="study-modal-body"><span className={`subject-symbol-large tone-bg-${activeSubject.tone}`}>{activeSubject.symbol}</span><Eyebrow>25 MIN · ONE FOCUSED SESSION</Eyebrow><h2 id="study-title">Study {activeSubject.name}</h2><p>Pick your subject, review a resource below, and track a focused study block.</p><label className="study-subject-picker"><span>Switch subject</span><select aria-label="Select subject to study" value={activeSubject.id} onChange={(event) => setActiveSubjectId(event.target.value)}>{subjects.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><div className="focus-timer"><strong>{mm}:{ss}</strong><span>{seconds===0?'SESSION COMPLETE':running?'FOCUS IN PROGRESS':'READY WHEN YOU ARE'}</span></div><div className="focus-topic"><span>UP NEXT · {activeSubject.weight.toUpperCase()}</span><strong>{activeTopic}</strong><p>{activeSubject.summary}</p>{activeSubject.formula && <code className="focus-formula">{activeSubject.formula}</code>}</div><div className="study-resources-box"><div className="study-resources-head"><Eyebrow>WHERE TO LEARN · FREE {activeSubject.short.toUpperCase()} RESOURCES</Eyebrow><a href={officialLinks.syllabus} target="_blank" rel="noreferrer" className="text-link">Official syllabus <Icon name="external" size={12}/></a></div><div className="study-resource-list">{subjectResources.map((resource) => resource.videoId ? <button key={resource.channel} type="button" className="study-resource-item" onClick={() => onPlayVideo({ id: resource.videoId, kind: 'video', title: resource.videoTitle, channel: resource.channel, fallbackUrl: `https://www.youtube.com/watch?v=${resource.videoId}` })}><span className={`channel-avatar channel-${resource.brand}`}>{resource.channel.charAt(0)}</span><span><strong>{resource.channel} · Watch lesson</strong><small>{resource.videoTitle}</small></span><span className="study-resource-pill"><Icon name="play" size={11}/> Play</span></button> : <a key={resource.channel} href={resource.url} target="_blank" rel="noreferrer" className="study-resource-item"><span className={`channel-avatar channel-${resource.brand}`}>{resource.channel.charAt(0)}</span><span><strong>{resource.channel}</strong><small>{resource.note}</small></span><span className="study-resource-pill">Open <Icon name="external" size={11}/></span></a>)}</div><div className="study-quick-links"><button type="button" className="study-quick-btn" onClick={() => onOpenSubject(activeSubject.id, 'syllabus')}><Icon name="book" size={13}/> Syllabus topics</button><button type="button" className="study-quick-btn" onClick={() => onOpenSubject(activeSubject.id, 'formulas')}><Icon name="bolt" size={13}/> Formula book</button><button type="button" className="study-quick-btn" onClick={() => onStartTest(`${activeSubject.name} subject test`, null, null, activeSubject.id)}><Icon name="timer" size={13}/> {activeSubject.short} PYQ test</button><button type="button" className="study-quick-btn" onClick={() => onNavigate('resources')}><Icon name="play" size={13}/> All video lessons</button></div></div></div><div className="modal-footer"><button className="button button-outline" onClick={()=>{if(seconds===0){setSeconds(25*60);setRunning(false);}else setRunning((value)=>!value);}}>{running?'Pause session':seconds===0?'Restart session':'Start focus timer'}</button><button className="button button-primary" disabled={elapsedMinutes===0} onClick={()=>onDone(elapsedMinutes)}>Save session <Icon name="check" size={14}/></button></div></section></div>;
-}
-
-function TestModal({modal,saved,userSeed='guest',onClose,onDone}) {
-  const hasExplicitSet = Number.isFinite(Number(modal.setNumber)) && modal.setNumber !== null;
-  const sequence = hasExplicitSet ? Number(modal.setNumber) - 1 : (saved.mockSetSequence || 0);
-  const generated = useMemo(() => generateMockQuestionSet(modal.test, {
-    sequence,
-    setNumber: hasExplicitSet ? Number(modal.setNumber) : null,
-    userSeed,
-  }), [modal.test, sequence, hasExplicitSet, modal.setNumber, userSeed]);
-  const testQuestions = modal.questions || generated.questions;
-  const total = testQuestions.length;
-  const full = generated.fullLength && !modal.questions;
-  const [index, setIndex] = useState(0);
-  const [answers, setAnswers] = useState({});
-  const [markedForReview, setMarkedForReview] = useState([]);
-  const [visited, setVisited] = useState([0]);
-  const [elapsed, setElapsed] = useState(0);
-  const [remaining, setRemaining] = useState(full ? 3 * 60 * 60 : 20 * 60);
-  const [confirmSubmit, setConfirmSubmit] = useState(false);
-  const [confirmExit, setConfirmExit] = useState(false);
-  const [calculatorOpen, setCalculatorOpen] = useState(false);
-  const submittedRef = useRef(false);
-  useEffect(() => {
-    const interval = window.setInterval(() => {
-      setElapsed((time) => time + 1);
-      setRemaining((time) => Math.max(0, time - 1));
-    }, 1000);
-    return () => window.clearInterval(interval);
-  }, []);
-  useEffect(() => {
-    setVisited((items) => items.includes(index) ? items : [...items, index]);
-  }, [index]);
-  const timeLabel = full
-    ? `${String(Math.floor(remaining / 3600)).padStart(2, '0')}:${String(Math.floor((remaining % 3600) / 60)).padStart(2, '0')}:${String(remaining % 60).padStart(2, '0')}`
-    : `${String(Math.floor(remaining / 60)).padStart(2, '0')}:${String(remaining % 60).padStart(2, '0')}`;
-  const current = testQuestions[index];
-  const currentResponse = answers[current.id];
-  const currentType = current.type || 'MCQ';
-  const submit = () => {
-    if (submittedRef.current) return;
-    submittedRef.current = true;
-    const review = testQuestions.map((question) => {
-      const response = answers[question.id];
-      const answered = hasResponse(question, response);
-      return {
-        question: question.question,
-        type: question.type || 'MCQ',
-        subject: question.subject,
-        topic: question.topic,
-        options: question.options || [],
-        response: answered ? response : null,
-        answer: question.answer,
-        correct: answered && isCorrectAnswer(question, response),
-        solution: question.solution,
-        marks: question.marks,
-        answered,
-      };
-    });
-    const attempted = review.filter((item) => item.answered);
-    const correct = attempted.filter((item) => item.correct).length;
-    const wrong = attempted.length - correct;
-    const weakTopics = [...new Set(attempted.filter((item) => !item.correct).map((item) => item.topic))];
-    const maxMarks = testQuestions.reduce((sum, question) => sum + question.marks, 0);
-    const netMarks = attempted.reduce((sum, item) => {
-      if (item.correct) return sum + item.marks;
-      if (item.type !== 'MCQ') return sum;
-      return sum - (item.marks === 1 ? 1 / 3 : 2 / 3);
-    }, 0);
-    onDone({
-      name: modal.test,
-      score: attempted.length ? Math.round((correct / attempted.length) * 100) : 0,
-      correct,
-      wrong,
-      attempted: attempted.length,
-      total,
-      duration: `${Math.floor(elapsed / 60)}m ${elapsed % 60}s`,
-      timePerQuestion: attempted.length ? Math.round(elapsed / attempted.length) : 0,
-      weakTopics,
-      netMarks: Number(netMarks.toFixed(2)),
-      maxMarks,
-      date: new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short' }).format(new Date()),
-      setNumber: generated.setNumber || (sequence + 1),
-      subjectId: modal.subjectId || null,
-      questionIds: testQuestions.map((item) => item.id),
-      review,
-      preview: true,
-    });
-  };
-  useEffect(() => {
-    if (remaining === 0) submit();
-  }, [remaining]);
-  const toggleReview = () => {
-    setMarkedForReview((items) => items.includes(current.id)
-      ? items.filter((item) => item !== current.id)
-      : [...items, current.id]);
-  };
-  const answerQuestion = (optionIndex) => {
-    if (currentType !== 'MSQ') {
-      setAnswers((value) => ({ ...value, [current.id]: optionIndex }));
-      return;
-    }
-    setAnswers((value) => {
-      const selected = Array.isArray(value[current.id]) ? value[current.id] : [];
-      return {
-        ...value,
-        [current.id]: selected.includes(optionIndex)
-          ? selected.filter((item) => item !== optionIndex)
-          : [...selected, optionIndex],
-      };
-    });
-  };
-  const answeredCount = testQuestions.filter((question) => hasResponse(question, answers[question.id])).length;
-  return <div className="modal-backdrop test-backdrop"><section className="modal test-modal" role="dialog" aria-modal="true" aria-labelledby="test-title">
-    <header className="test-topbar"><div><span className="modal-brand"><i><Icon name="book" size={13} /></i> GATE ECE PRACTICE</span><h2 id="test-title">{modal.test}</h2><small className="mock-origin">{generated.setCount ? `20 PYQ SETS · SET ${generated.setNumber} OF ${generated.setCount}` : `SHARED PYQ POOL · SET ${generated.setNumber}`}</small></div><button type="button" className={`button button-outline test-calc-toggle ${calculatorOpen ? 'is-active' : ''}`} aria-expanded={calculatorOpen} aria-label={calculatorOpen ? 'Hide scientific calculator' : 'Open scientific calculator'} onClick={() => setCalculatorOpen((open) => !open)}><Icon name="calculator" size={14} /><span>Calculator</span></button><span className="test-live-time"><Icon name="timer" size={15}/>{timeLabel}</span><button type="button" className="button button-outline test-submit-top" onClick={()=>setConfirmSubmit(true)}>Submit test</button><button className="icon-action" onClick={()=>setConfirmExit(true)} aria-label="Exit test"><Icon name="close"/></button></header>
-    <div className="test-progress-line"><i style={{width:`${(index+1)/total*100}%`}}/></div>
-    {calculatorOpen && (
-      <div className="test-calc-drawer">
-        <ScientificCalculator
-          canInsertNat={currentType === 'NAT'}
-          onClose={() => setCalculatorOpen(false)}
-          onInsertResult={(value) => setAnswers((prev) => ({ ...prev, [current.id]: value }))}
-        />
-      </div>
-    )}
-    <div className="test-body"><aside className="test-question-nav"><span>QUESTION PALETTE</span><div>{testQuestions.map((question,num)=>{ const answered=hasResponse(question,answers[question.id]); return <button key={question.id} className={`${num===index?'current':''} ${answered?'answered':''} ${markedForReview.includes(question.id)?'marked':''} ${visited.includes(num)?'':'not-visited'}`} aria-label={`Question ${num+1}${answered?', answered':''}${markedForReview.includes(question.id)?', marked for review':''}`} onClick={()=>setIndex(num)}>{num+1}</button>; })}</div><p><i className="palette-answered"/> Answered</p><p><i className="palette-marked"/> Marked for review</p><p><i className="palette-not-visited"/> Not visited</p><span className="negative-note"><Icon name="bolt" size={13}/> MCQ only: −⅓ / −⅔</span></aside>
-      <article className="test-question">
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={current.id}
-            className="test-question-stage"
-            initial={{ opacity: 0, x: 10 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -10 }}
-            transition={{ duration: 0.2, ease: EASE_OUT_EXPO }}
-          >
-            <div className="test-question-meta"><span>QUESTION {String(index+1).padStart(2,'0')} OF {total} · {currentType} · {(current.source || 'GATE ECE PYQ').toUpperCase()}</span><span>{current.subject.toUpperCase()} · {current.marks} MARK{current.marks===1?'':'S'}</span></div><h3>{current.question}</h3>
-            {currentType === 'NAT'
-              ? <label className="nat-answer-field">Numerical answer<input type="number" step="any" value={currentResponse ?? ''} onChange={(event)=>setAnswers((value)=>({...value,[current.id]:event.target.value}))} aria-label="Numerical answer"/></label>
-              : <><p className="answer-instruction">{currentType === 'MSQ' ? 'Select all correct options.' : 'Select one option.'}</p><div className={`test-answer-options ${currentType==='MSQ'?'multi-select':''}`}>{current.options.map((option,optionIndex)=>{ const selected=currentType==='MSQ' ? Array.isArray(currentResponse)&&currentResponse.includes(optionIndex) : currentResponse===optionIndex; return <motion.button whileTap={{ scale: 0.985 }} transition={SPRING_SNAPPY} key={optionIndex} className={selected?'selected':''} aria-pressed={selected} onClick={()=>answerQuestion(optionIndex)}><span>{String.fromCharCode(65+optionIndex)}</span>{option}</motion.button>; })}</div></>}
-          </motion.div>
-        </AnimatePresence>
-        <div className="test-answer-actions"><button className={`text-link ${markedForReview.includes(current.id)?'is-review-marked':''}`} onClick={toggleReview}>{markedForReview.includes(current.id)?'Remove review mark':'Mark for review'}</button><button className="text-link" onClick={()=>setAnswers((value)=>{const next={...value};delete next[current.id];return next;})} disabled={!hasResponse(current,currentResponse)}>Clear response</button></div>
-        <div className="test-bottom-controls"><motion.button whileTap={{ scale: 0.97 }} transition={SPRING_SNAPPY} className="button button-outline" onClick={()=>setIndex((value)=>Math.max(0,value-1))} disabled={index===0}>Previous</motion.button><motion.button whileTap={{ scale: 0.97 }} transition={SPRING_SNAPPY} className="button button-primary" onClick={()=>{if(index+1>=total){setConfirmSubmit(true);}else setIndex((value)=>value+1);}}>{index+1>=total?'Submit mock':'Save & next'} <Icon name="arrow" size={14}/></motion.button></div>
-      </article>
-    </div>
-    <footer className="test-modal-footer">100% previous GATE ECE &amp; GA questions · {total} unique questions.</footer>
-    {confirmSubmit&&<div className="confirm-overlay"><div><Eyebrow>READY TO FINISH?</Eyebrow><h3>Submit your test?</h3><p>{answeredCount} of {total} questions answered. Your result and question review will be saved on this device.</p><div><button className="button button-outline" onClick={()=>setConfirmSubmit(false)}>Keep going</button><button className="button button-primary" onClick={submit}>Submit test <Icon name="check" size={14}/></button></div></div></div>}
-    {confirmExit&&<div className="confirm-overlay"><div><Eyebrow>LEAVE PRACTICE TEST?</Eyebrow><h3>Exit without submitting?</h3><p>You have answered {answeredCount} of {total} questions. Exiting now discards this in-progress attempt.</p><div><button className="button button-outline" onClick={()=>setConfirmExit(false)}>Keep going</button><button className="button button-primary" onClick={onClose}>Exit test</button></div></div></div>}
-  </section></div>;
-}
-
-function ResultModal({result,onClose,onNextTest}) {
-  const answerText = (item, response) => {
-    if (response === null || response === undefined) return 'Not answered';
-    if (item.type === 'NAT') return String(response);
-    if (item.type === 'MSQ') return response.map((choice) => `${String.fromCharCode(65 + choice)}. ${item.options[choice]}`).join('; ');
-    return item.options[response] ?? 'No valid response';
-  };
-  return <div className="modal-backdrop"><section className="modal result-modal" role="dialog" aria-modal="true" aria-labelledby="result-title"><div className="modal-top"><span className="modal-brand"><i><Icon name="check" size={13} /></i> TEST COMPLETE · {result.date.toUpperCase()}</span><button className="icon-action" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><div className="result-body"><div className="result-score-ring" style={{'--score':`${result.score}%`}}><div><strong>{result.score}<small>%</small></strong><span>ACCURACY</span></div></div><Eyebrow>NICE WORK · {result.name.toUpperCase()}</Eyebrow><h2 id="result-title">Every attempt is progress.</h2><p className="result-description">You answered {result.attempted} of {result.total} questions in {result.duration}.</p><div className="result-metrics"><div><strong>{result.correct}</strong><span>Correct</span></div><div><strong>{result.wrong}</strong><span>Review</span></div><div><strong>{result.netMarks}/{result.maxMarks}</strong><span>Net marks</span></div><div><strong>{result.timePerQuestion}s</strong><span>Avg. / question</span></div></div><div className="result-review"><div><Eyebrow>YOUR REVIEW LIST</Eyebrow><span className="local-only-label">PREVIOUS GATE QUESTIONS</span></div>{result.weakTopics?.length?result.weakTopics.map((topic)=><span className="review-topic" key={topic}><Icon name="book" size={13}/>{topic}<Icon name="arrow" size={12}/></span>):<p>You got every attempted question right. Try another subject or set to keep practising.</p>}</div>{result.review?.length>0&&<section className="question-review-list"><h3>Question-by-question review</h3>{result.review.map((item,index)=><details className={`result-question-review ${item.answered?(item.correct?'is-correct':'is-incorrect'):'is-unanswered'}`} key={`${index}-${item.topic}`}><summary><span>Q{index+1} · {item.type} · {item.topic}</span><strong>{item.answered?(item.correct?'Correct':'Incorrect'):'Unanswered'}</strong></summary><p>{item.question}</p><small>Your answer: {answerText(item,item.response)}</small><small>Correct answer: {answerText(item,item.answer)}</small><p className="review-explanation">{item.solution}</p></details>)}</section>}<p className="result-footnote">All questions are drawn from previous GATE ECE &amp; GA papers; open PYQ Explorer for full 2007–2026 PDFs.</p></div><div className="modal-footer"><span className="local-only-label">SAVED ON THIS DEVICE</span><div className="result-actions"><button className="button button-outline" onClick={onClose}>Back to study hub</button><button className="button button-primary" onClick={()=>onNextTest(result)}>Generate next set <Icon name="arrow" size={14}/></button></div></div></section></div>;
 }
 
 export default App;

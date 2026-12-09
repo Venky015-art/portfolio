@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { officialLinks } from '../data/study';
 import { Icon } from './Icon';
@@ -224,18 +224,44 @@ export function LandingPage({
   onNotice,
 }) {
   const [activeNode, setActiveNode] = useState('tutor');
-  const [tilt, setTilt] = useState({ x: 0, y: 0 });
   const [billingCycle, setBillingCycle] = useState('annual');
   const [digestEmail, setDigestEmail] = useState('');
   const [digestSaved, setDigestSaved] = useState(false);
+  const stageRef = useRef(null);
+  const heroRectRef = useRef(null);
+  const rafRef = useRef(0);
 
   const preview = CENTER_PREVIEW_MODES[activeNode];
 
+  useEffect(() => () => {
+    if (rafRef.current) window.cancelAnimationFrame(rafRef.current);
+  }, []);
+
+  const updateTiltVars = (tx, ty) => {
+    if (rafRef.current) window.cancelAnimationFrame(rafRef.current);
+    rafRef.current = window.requestAnimationFrame(() => {
+      const stage = stageRef.current;
+      if (!stage) return;
+      stage.style.setProperty('--tilt-x', String(tx));
+      stage.style.setProperty('--tilt-y', String(ty));
+    });
+  };
+
+  const handleHeroMouseEnter = (event) => {
+    heroRectRef.current = event.currentTarget.getBoundingClientRect();
+  };
+
   const handleHeroMouseMove = (event) => {
-    const rect = event.currentTarget.getBoundingClientRect();
+    const rect = heroRectRef.current || event.currentTarget.getBoundingClientRect();
+    heroRectRef.current = rect;
     const nx = (event.clientX - rect.left) / rect.width - 0.5;
     const ny = (event.clientY - rect.top) / rect.height - 0.5;
-    setTilt({ x: nx * 8, y: ny * 8 });
+    updateTiltVars((nx * 8).toFixed(3), (ny * 8).toFixed(3));
+  };
+
+  const handleHeroMouseLeave = () => {
+    heroRectRef.current = null;
+    updateTiltVars(0, 0);
   };
 
   const submitDigest = (event) => {
@@ -288,7 +314,7 @@ export function LandingPage({
       </header>
 
       <main id="top" className="lux-main">
-        <section className="lux-hero" onMouseMove={handleHeroMouseMove} onMouseLeave={() => setTilt({ x: 0, y: 0 })}>
+        <section className="lux-hero" onMouseEnter={handleHeroMouseEnter} onMouseMove={handleHeroMouseMove} onMouseLeave={handleHeroMouseLeave}>
           <motion.div
             className="lux-live-pill"
             initial={{ opacity: 0, y: 12 }}
@@ -344,6 +370,7 @@ export function LandingPage({
           </motion.div>
 
           <motion.div
+            ref={stageRef}
             className="lux-neural-stage"
             initial={{ opacity: 0, y: 26 }}
             animate={{ opacity: 1, y: 0 }}
@@ -374,12 +401,7 @@ export function LandingPage({
               <path className="node-line node-line-flow" stroke="#e8d5b7" d="M 980 450 C 850 450, 860 315, 745 302" />
             </svg>
 
-            <div
-              className="lux-central-node"
-              style={{
-                transform: `perspective(1200px) rotateY(${tilt.x * 0.45}deg) rotateX(${-tilt.y * 0.45}deg)`,
-              }}
-            >
+            <div className="lux-central-node">
               <div className="lux-node-topbar">
                 <span>{preview.label}</span>
                 <button type="button" onClick={() => onEnterWorkspace(activeNode)}>
@@ -416,9 +438,6 @@ export function LandingPage({
                   key={node.id}
                   type="button"
                   className={`lux-satellite-card sat-${node.position} ${activeNode === node.id ? 'is-selected' : ''}`}
-                  style={{
-                    transform: `translate3d(${tilt.x * 0.6}px, ${tilt.y * 0.6}px, 0)`,
-                  }}
                   onMouseEnter={() => setActiveNode(node.id)}
                   onFocus={() => setActiveNode(node.id)}
                   onClick={() => onEnterWorkspace(node.target)}

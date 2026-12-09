@@ -1,6 +1,7 @@
 import { pyqQuestions } from './pyqQuestions.js';
+import { SUBJECT_TEST_SET_COUNT } from './study.js';
 
-export const SUBJECT_TEST_SET_COUNT = 20;
+export { SUBJECT_TEST_SET_COUNT };
 
 const TECHNICAL_SUBJECTS = [
   'Engineering Mathematics',

@@ -1,3 +1,5 @@
+export const SUBJECT_TEST_SET_COUNT = 20;
+
 export const officialLinks = {
   syllabus: 'https://gate2027.iitm.ac.in/static/doc/GATE2027_Syllabus/EC_GATE2027_Syllabus.pdf',
   syllabusPage: 'https://gate2027.iitm.ac.in/exam_papers_and_syllabus',
