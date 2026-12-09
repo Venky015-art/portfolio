@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { formulaEntries } from '../src/data/formulas.js';
 import { pyqPdfUrl, resources, subjects } from '../src/data/study.js';
 import { generateMockQuestionSet, SUBJECT_TEST_SET_COUNT } from '../src/data/mockTests.js';
 import { pyqQuestions } from '../src/data/pyqQuestions.js';
@@ -93,4 +95,27 @@ test('every syllabus subject has free learning resources and video links', () =>
     const matches = resources.filter((item) => item.subject === subject.name);
     assert.ok(matches.length >= 1, `Expected at least 1 learning resource for ${subject.name}`);
   });
+});
+
+test('formulaEntries provides comprehensive GATE 2027 formulas across all 10 subjects without stale wording', () => {
+  assert.ok(formulaEntries.length >= 140, `Expected comprehensive formula catalog, got ${formulaEntries.length}`);
+  const ids = new Set();
+  const subjectById = new Map(subjects.map((subject) => [subject.id, subject]));
+  subjects.forEach((subject) => {
+    const matches = formulaEntries.filter((item) => item.subjectId === subject.id);
+    assert.ok(matches.length >= 10, `Expected >= 10 formulas for ${subject.name}, got ${matches.length}`);
+    matches.forEach((item) => {
+      assert.ok(!ids.has(item.id), `Duplicate formula id: ${item.id}`);
+      ids.add(item.id);
+      assert.equal(item.subject, subject.name, `Subject name mismatch on ${item.id}`);
+      assert.ok(subjectById.get(item.subjectId)?.topics.includes(item.topic), `Topic "${item.topic}" not in syllabus topics for ${subject.name}`);
+      assert.ok(item.label && item.expression && item.explanation && item.source, `Missing required formula fields on ${item.id}`);
+    });
+  });
+
+  const studyToolsSource = fs.readFileSync(new URL('../src/components/StudyTools.jsx', import.meta.url), 'utf8');
+  const formulasSource = fs.readFileSync(new URL('../src/data/formulas.js', import.meta.url), 'utf8');
+  assert.equal(/pharma/i.test(studyToolsSource), false, 'Unexpected "pharma" text in StudyTools.jsx');
+  assert.equal(/pharma/i.test(formulasSource), false, 'Unexpected "pharma" text in formulas.js');
+  assert.equal(studyToolsSource.includes('FROM STUDY NOTES'), false, 'Stale FROM STUDY NOTES badge still present');
 });

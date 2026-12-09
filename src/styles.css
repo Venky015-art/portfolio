@@ -1131,6 +1131,7 @@ textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--green);
 .revision-reminder > span:last-child { display: flex; align-items: center; gap: 4px; color: var(--green); font-size: 8px; }
 @media (max-width: 760px) {
   .tool-controls,.revision-summary { align-items: stretch; flex-direction: column; }
+  .tool-controls label:not(.tool-checkbox) { flex: 0 0 auto; }
   .formula-grid,.revision-columns,.tutor-layout { grid-template-columns: 1fr; }
   .formula-flashcard { grid-template-columns: 1fr; }
   .formula-flashcard .tool-actions { grid-column: auto; }

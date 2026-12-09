@@ -55,26 +55,53 @@ function TutorAnswer({ content }) {
   })}</div>;
 }
 
-export function FormulaBook({ saved, onBookmark, onRevised }) {
-  const [subjectFilter, setSubjectFilter] = useState('all');
+export function FormulaBook({ saved, initialSubject = 'all', subjectSignal = 0, onBookmark, onRevised }) {
+  const [subjectFilter, setSubjectFilter] = useState(initialSubject);
+  const [topicFilter, setTopicFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [flashcard, setFlashcard] = useState(0);
   const [showAnswer, setShowAnswer] = useState(false);
+
+  useEffect(() => {
+    setSubjectFilter(initialSubject || 'all');
+    setTopicFilter('all');
+    setFlashcard(0);
+    setShowAnswer(false);
+  }, [initialSubject, subjectSignal]);
+
+  const availableTopics = useMemo(() => {
+    const scope = subjectFilter === 'all' ? subjects : subjects.filter((item) => item.id === subjectFilter);
+    return Array.from(new Set(scope.flatMap((item) => item.topics)));
+  }, [subjectFilter]);
+
   const filtered = useMemo(() => formulaEntries.filter((item) =>
     (subjectFilter === 'all' || subjectFilter === item.subjectId)
+    && (topicFilter === 'all' || topicFilter === item.topic)
     && `${item.subject} ${item.topic} ${item.label} ${item.expression} ${item.explanation}`.toLowerCase().includes(search.toLowerCase()),
-  ), [subjectFilter, search]);
+  ), [subjectFilter, topicFilter, search]);
+
+  useEffect(() => {
+    setFlashcard(0);
+    setShowAnswer(false);
+  }, [subjectFilter, topicFilter, search]);
+
   const card = filtered.length ? filtered[flashcard % filtered.length] : null;
+  const cardRevised = card ? (saved.revisedFormulas || []).includes(card.id) : false;
   return <>
-    <PageHeading eyebrow="QUICK REFERENCE" title="Formula book" copy="Search the formulas from the study library, grouped by the current syllabus. Mark favourites and test recall with flashcards." action={<span className="local-only-label">FROM STUDY NOTES</span>} />
-    <section className="content-card tool-controls"><label>Subject<select value={subjectFilter} onChange={(event) => setSubjectFilter(event.target.value)}><option value="all">All subjects</option>{subjects.map((subject) => <option value={subject.id} key={subject.id}>{subject.name}</option>)}</select></label><label>Search formulas<input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Formula, topic, or symbol…" /></label><span>{filtered.length} formulas</span></section>
-    <section className="content-card formula-flashcard"><div><Eyebrow>QUICK REVISION · {card ? card.subject.toUpperCase() : 'NO MATCHES'}</Eyebrow><h2>{card ? card.label : 'Search to find a formula'}</h2></div>{card && <><div className={`flashcard-answer ${showAnswer?'revealed':''}`} aria-live="polite"><AnimatePresence mode="wait" initial={false}>{showAnswer?<motion.div key="revealed" initial={{opacity:0,y:4}} animate={{opacity:1,y:0}} exit={{opacity:0,y:-4}} transition={{duration:0.2,ease:EASE_OUT_EXPO}}><code>{card.expression}</code><p>{card.explanation}</p></motion.div>:<motion.span key="hidden" initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} transition={{duration:0.16}}>Recall the formula, assumptions, and units before revealing.</motion.span>}</AnimatePresence></div><div className="tool-actions"><motion.button whileTap={{scale:0.97}} transition={SPRING_SNAPPY} className="button button-outline" onClick={()=>setShowAnswer((value)=>!value)}>{showAnswer?'Hide answer':'Reveal answer'}</motion.button><motion.button whileTap={{scale:0.97}} transition={SPRING_SNAPPY} className="button button-outline" onClick={()=>{setShowAnswer(false);setFlashcard((value)=>value+1);}}>Next card</motion.button><motion.button whileTap={{scale:0.97}} transition={SPRING_SNAPPY} className="button button-primary" onClick={()=>onRevised(card)}>Mark revised</motion.button></div></>}</section>
+    <PageHeading eyebrow="QUICK REFERENCE · FORMULAS" title="Formula book" copy="Search essential GATE 2027 ECE & General Aptitude formulas across all 10 subjects. Filter by topic, bookmark formulas, and test recall with flashcards." action={<span className="local-only-label">GATE 2027 · {formulaEntries.length} FORMULAS</span>} />
+    <section className="content-card tool-controls">
+      <label>Subject<select value={subjectFilter} onChange={(event) => { setSubjectFilter(event.target.value); setTopicFilter('all'); }}><option value="all">All subjects</option>{subjects.map((subject) => <option value={subject.id} key={subject.id}>{subject.name}</option>)}</select></label>
+      <label>Topic<select value={topicFilter} onChange={(event) => setTopicFilter(event.target.value)}><option value="all">All topics</option>{availableTopics.map((topic) => <option value={topic} key={topic}>{topic}</option>)}</select></label>
+      <label>Search formulas<input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Formula, topic, or symbol…" /></label>
+      <span>{filtered.length} formulas</span>
+    </section>
+    <section className="content-card formula-flashcard"><div><Eyebrow>QUICK REVISION · {card ? card.subject.toUpperCase() : 'NO MATCHES'}</Eyebrow><h2>{card ? card.label : 'Search to find a formula'}</h2></div>{card && <><div className={`flashcard-answer ${showAnswer?'revealed':''}`} aria-live="polite"><AnimatePresence mode="wait" initial={false}>{showAnswer?<motion.div key="revealed" initial={{opacity:0,y:4}} animate={{opacity:1,y:0}} exit={{opacity:0,y:-4}} transition={{duration:0.2,ease:EASE_OUT_EXPO}}><code>{card.expression}</code><p>{card.explanation}</p></motion.div>:<motion.span key="hidden" initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} transition={{duration:0.16}}>Recall the formula, assumptions, and units before revealing.</motion.span>}</AnimatePresence></div><div className="tool-actions"><motion.button whileTap={{scale:0.97}} transition={SPRING_SNAPPY} className="button button-outline" onClick={()=>setShowAnswer((value)=>!value)}>{showAnswer?'Hide answer':'Reveal answer'}</motion.button><motion.button whileTap={{scale:0.97}} transition={SPRING_SNAPPY} className="button button-outline" onClick={()=>{setShowAnswer(false);setFlashcard((value)=>value+1);}}>Next card</motion.button><motion.button whileTap={{scale:0.97}} transition={SPRING_SNAPPY} className="button button-primary" onClick={()=>onRevised(card)}>{cardRevised?'Revised today':'Mark revised'}</motion.button></div></>}</section>
     <div className="formula-grid">{filtered.map((item) => {
       const bookmarked = saved.bookmarks.includes(item.id);
       const revised = (saved.revisedFormulas || []).includes(item.id);
       return <article className="content-card formula-card" key={item.id}><div className="formula-card-heading"><Eyebrow>{item.subject.toUpperCase()} · {item.topic.toUpperCase()}</Eyebrow><button className={`bookmark-button ${bookmarked?'is-bookmarked':''}`} aria-label={bookmarked?'Remove formula bookmark':'Bookmark formula'} aria-pressed={bookmarked} onClick={()=>onBookmark(item)}><Icon name="bookmark" size={16} /></button></div><h2>{item.label}</h2><code>{item.expression}</code><p>{item.explanation}</p><small>{item.source}</small><div className="tool-actions"><button className="text-link" onClick={()=>onRevised(item)}>{revised?'Revised today':'Mark revised'}</button><span>Revision status is saved on this device.</span></div></article>;
     })}</div>
-    {filtered.length===0&&<EmptyState title="No formulas found." copy="Try a different search or subject." />}
+    {filtered.length===0&&<EmptyState title="No formulas found." copy="Try a different search, subject, or topic." />}
   </>;
 }
 
