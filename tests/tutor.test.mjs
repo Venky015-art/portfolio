@@ -67,37 +67,88 @@ test('validates supported modes and bounded conversation messages', async () => 
   assert.equal(wrongEnding.status, 400);
 });
 
-test('sends text and images to Gemini server-side and returns only the answer', async () => {
+function interactionResponse(text) {
+  return new Response(JSON.stringify({
+    id: 'int_test_1',
+    status: 'completed',
+    steps: [{ type: 'model_output', content: [{ type: 'text', text }] }],
+  }), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+async function captureRequest(input, init) {
+  if (typeof Request !== 'undefined' && input instanceof Request) {
+    const bodyText = await input.clone().text();
+    return {
+      url: input.url,
+      headers: input.headers,
+      body: JSON.parse(bodyText),
+    };
+  }
+  return {
+    url: String(input),
+    headers: new Headers(init?.headers),
+    body: JSON.parse(init?.body || '{}'),
+  };
+}
+
+test('sends text and images to Gemini 4 Hydrogen via Interactions API and returns only the answer', async () => {
   setEnvironment({ GEMINI_API_KEY: 'test-secret' });
   let outbound;
-  globalThis.fetch = async (url, options) => {
-    outbound = { url, options };
-    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Sampling maps a continuous signal to discrete-time values.' }] } }] }), { status: 200 });
+  globalThis.fetch = async (input, init) => {
+    outbound = await captureRequest(input, init);
+    return interactionResponse('Sampling maps a continuous signal to discrete-time values.');
   };
 
   const response = await tutor(request(payload({ image: 'data:image/png;base64,YQ==' })));
   assert.equal(response.status, 200);
   assert.equal((await response.json()).answer, 'Sampling maps a continuous signal to discrete-time values.');
-  assert.match(outbound.url, /gemini-3\.5-flash-lite:generateContent/);
-  assert.equal(outbound.options.headers['x-goog-api-key'], 'test-secret');
-  const body = JSON.parse(outbound.options.body);
-  assert.equal(body.contents.at(-1).parts[0].text, 'Explain sampling.');
-  assert.deepEqual(body.contents.at(-1).parts[1].inline_data, { mime_type: 'image/png', data: 'YQ==' });
-  assert.match(body.systemInstruction.parts[0].text, /GATE ECE 2027/);
-  assert.match(body.systemInstruction.parts[0].text, /Focus on the newest user question/);
-  assert.match(body.systemInstruction.parts[0].text, /Respect any requested answer length/);
-  assert.match(body.systemInstruction.parts[0].text, /at most 3 short sentences and about 55 words/);
-  assert.match(body.systemInstruction.parts[0].text, /group fractions and exponents explicitly/);
-  assert.deepEqual(body.generationConfig.thinkingConfig, { thinkingLevel: 'minimal' });
-  assert.equal('temperature' in body.generationConfig, false);
+  assert.match(outbound.url, /\/v1\/interactions$/);
+  assert.equal(outbound.headers.get('x-goog-api-key'), 'test-secret');
+  const { body } = outbound;
+  assert.equal(body.model, 'gemini-4-hydrogen');
+  assert.equal(body.store, false);
+  assert.deepEqual(body.input, [{
+    type: 'user_input',
+    content: [
+      { type: 'text', text: 'Explain sampling.' },
+      { type: 'image', data: 'YQ==', mime_type: 'image/png' },
+    ],
+  }]);
+  assert.match(body.system_instruction, /GATE ECE 2027/);
+  assert.match(body.system_instruction, /Focus on the newest user question/);
+  assert.match(body.system_instruction, /Respect any requested answer length/);
+  assert.match(body.system_instruction, /at most 3 short sentences and about 55 words/);
+  assert.match(body.system_instruction, /group fractions and exponents explicitly/);
+  assert.equal(body.generation_config.thinking_level, 'medium');
+  assert.equal(body.generation_config.max_output_tokens, 32_768);
+  assert.equal('temperature' in body.generation_config, false);
+  assert.equal('top_p' in body.generation_config, false);
+  assert.equal('thinkingBudget' in body.generation_config, false);
+});
+
+test('uses high thinking_level on Gemini 4 Hydrogen for numerical and pyq modes', async () => {
+  setEnvironment({ GEMINI_API_KEY: 'test-secret' });
+  let outbound;
+  globalThis.fetch = async (input, init) => {
+    outbound = await captureRequest(input, init);
+    return interactionResponse('Solved step by step.');
+  };
+
+  const response = await tutor(request(payload({ mode: 'numerical' })));
+  assert.equal(response.status, 200);
+  assert.equal(outbound.body.model, 'gemini-4-hydrogen');
+  assert.equal(outbound.body.generation_config.thinking_level, 'high');
 });
 
 test('drops unanswered failed questions and keeps the newest question', async () => {
   setEnvironment({ GEMINI_API_KEY: 'test-secret' });
   let outbound;
-  globalThis.fetch = async (url, options) => {
-    outbound = { url, options };
-    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'The diode equation describes current through a diode.' }] } }] }), { status: 200 });
+  globalThis.fetch = async (input, init) => {
+    outbound = await captureRequest(input, init);
+    return interactionResponse('The diode equation describes current through a diode.');
   };
 
   const messages = [
@@ -107,16 +158,18 @@ test('drops unanswered failed questions and keeps the newest question', async ()
   ];
   const response = await tutor(request(payload({ messages })));
   assert.equal(response.status, 200);
-  const body = JSON.parse(outbound.options.body);
-  assert.deepEqual(body.contents, [{ role: 'user', parts: [{ text: 'Explain the ideal diode equation in one short paragraph.' }] }]);
+  assert.deepEqual(outbound.body.input, [{
+    type: 'user_input',
+    content: [{ type: 'text', text: 'Explain the ideal diode equation in one short paragraph.' }],
+  }]);
 });
 
 test('preserves completed tutor exchanges while omitting older unanswered questions', async () => {
   setEnvironment({ GEMINI_API_KEY: 'test-secret' });
   let outbound;
-  globalThis.fetch = async (url, options) => {
-    outbound = { url, options };
-    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'A concise answer.' }] } }] }), { status: 200 });
+  globalThis.fetch = async (input, init) => {
+    outbound = await captureRequest(input, init);
+    return interactionResponse('A concise answer.');
   };
 
   const messages = [
@@ -127,11 +180,10 @@ test('preserves completed tutor exchanges while omitting older unanswered questi
   ];
   const response = await tutor(request(payload({ messages })));
   assert.equal(response.status, 200);
-  const body = JSON.parse(outbound.options.body);
-  assert.deepEqual(body.contents, [
-    { role: 'user', parts: [{ text: 'What is aliasing?' }] },
-    { role: 'model', parts: [{ text: 'Aliasing occurs when sampling is too slow.' }] },
-    { role: 'user', parts: [{ text: 'How can I prevent it?' }] },
+  assert.deepEqual(outbound.body.input, [
+    { type: 'user_input', content: [{ type: 'text', text: 'What is aliasing?' }] },
+    { type: 'model_output', content: [{ type: 'text', text: 'Aliasing occurs when sampling is too slow.' }] },
+    { type: 'user_input', content: [{ type: 'text', text: 'How can I prevent it?' }] },
   ]);
 });
 
@@ -144,7 +196,7 @@ test('retries one transient Gemini connection failure without exposing the key',
   globalThis.fetch = async () => {
     calls += 1;
     if (calls === 1) throw new TypeError('simulated network failure');
-    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'A clean response.' }] } }] }), { status: 200 });
+    return interactionResponse('A clean response.');
   };
 
   try {
@@ -164,8 +216,8 @@ test('retries one transient Gemini 503 and returns an actionable key error', asy
   let calls = 0;
   globalThis.fetch = async () => {
     calls += 1;
-    if (calls === 1) return new Response(JSON.stringify({ error: { status: 'UNAVAILABLE' } }), { status: 503 });
-    return new Response(JSON.stringify({ error: { status: 'PERMISSION_DENIED', message: 'private provider details' } }), { status: 403 });
+    if (calls === 1) return new Response(JSON.stringify({ error: { status: 'UNAVAILABLE' } }), { status: 503, headers: { 'Content-Type': 'application/json' } });
+    return new Response(JSON.stringify({ error: { status: 'PERMISSION_DENIED', message: 'private provider details' } }), { status: 403, headers: { 'Content-Type': 'application/json' } });
   };
 
   const response = await tutor(request(payload()));
@@ -176,20 +228,20 @@ test('retries one transient Gemini 503 and returns an actionable key error', asy
   assert.equal(result.error.includes('private provider details'), false);
 });
 
-test('falls back to gemini-2.5-flash when gemini-3.5-flash-lite returns 503 UNAVAILABLE', async () => {
+test('falls back to gemini-3.5-flash-lite when gemini-4-hydrogen returns 503 UNAVAILABLE', async () => {
   setEnvironment({ GEMINI_API_KEY: 'test-secret' });
-  const urls = [];
-  globalThis.fetch = async (url) => {
-    urls.push(url);
-    if (urls.length === 1) return new Response(JSON.stringify({ error: { status: 'UNAVAILABLE' } }), { status: 503 });
-    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Fallback answer worked.' }] } }] }), { status: 200 });
+  const models = [];
+  globalThis.fetch = async (input, init) => {
+    const captured = await captureRequest(input, init);
+    models.push(captured.body.model);
+    if (models.length === 1) return new Response(JSON.stringify({ error: { status: 'UNAVAILABLE' } }), { status: 503, headers: { 'Content-Type': 'application/json' } });
+    return interactionResponse('Fallback answer worked.');
   };
 
   const response = await tutor(request(payload()));
   assert.equal(response.status, 200);
   assert.equal((await response.json()).answer, 'Fallback answer worked.');
-  assert.match(urls[0], /gemini-3\.5-flash-lite:generateContent/);
-  assert.match(urls[1], /gemini-2\.5-flash:generateContent/);
+  assert.deepEqual(models, ['gemini-4-hydrogen', 'gemini-3.5-flash-lite']);
 });
 
 test('returns a clear timeout message after a bounded retry', async () => {
@@ -216,15 +268,16 @@ test('Vercel route accepts its project domain and keeps Gemini calls server-side
   process.env.VERCEL_PROJECT_PRODUCTION_URL = 'hub.example';
   process.env.GEMINI_API_KEY = 'test-vercel-secret';
   let outbound;
-  globalThis.fetch = async (url, options) => {
-    outbound = { url, options };
-    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'A sampled signal is represented at discrete time instants.' }] } }] }), { status: 200 });
+  globalThis.fetch = async (input, init) => {
+    outbound = await captureRequest(input, init);
+    return interactionResponse('A sampled signal is represented at discrete time instants.');
   };
 
   const response = await vercelTutor.fetch(request(payload(), 'https://hub.example', 'POST', '198.51.100.77'));
   assert.equal(response.status, 200);
   assert.equal((await response.json()).answer, 'A sampled signal is represented at discrete time instants.');
-  assert.equal(outbound.options.headers['x-goog-api-key'], 'test-vercel-secret');
+  assert.equal(outbound.headers.get('x-goog-api-key'), 'test-vercel-secret');
+  assert.equal(outbound.body.model, 'gemini-4-hydrogen');
 });
 
 test('Vercel tutor route limits repeated calls per function instance', async () => {

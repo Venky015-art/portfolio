@@ -1,7 +1,11 @@
+import { GoogleGenAI } from '@google/genai';
+
 const MAX_BODY_BYTES = 3_500_000;
 const MAX_IMAGE_URL_LENGTH = 3_200_000;
 const MAX_TEXT_LENGTH = 4_000;
 const ALLOWED_MODES = new Set(['beginner', 'numerical', 'pyq', 'quiz', 'revision']);
+const HIGH_THINKING_MODES = new Set(['numerical', 'pyq']);
+const HYDROGEN_MAX_OUTPUT_TOKENS = 32_768;
 
 const modeInstructions = {
   beginner: 'Explain the exact question from first principles in simple English. Define only the technical terms needed. Respect any requested answer length; for “one short paragraph” or “concise”, use at most 3 short sentences and about 55 words, without headings, lists, examples, or a recap unless requested. Otherwise include an example or recap only when it helps.',
@@ -31,6 +35,32 @@ function geminiStatusError(status) {
   if (status === 429) return 'Gemini usage limits were reached. Check the project limits in AI Studio and try again later.';
   if (status === 503 || status >= 500) return 'Gemini is temporarily unavailable. Please try again in a minute.';
   return 'Gemini returned an error (HTTP ' + status + '). Please try again.';
+}
+
+function extractTextFromSteps(steps) {
+  if (!Array.isArray(steps)) return '';
+  const textParts = [];
+  for (let index = steps.length - 1; index >= 0; index -= 1) {
+    const step = steps[index];
+    if (step?.type === 'user_input') break;
+    if (step?.type === 'model_output' && Array.isArray(step.content)) {
+      const stepTexts = step.content
+        .filter((item) => item?.type === 'text' && typeof item.text === 'string' && item.text.length > 0)
+        .map((item) => item.text);
+      if (stepTexts.length) textParts.unshift(stepTexts.join(''));
+    }
+  }
+  return textParts.join('').trim();
+}
+
+function getProviderStatus(error) {
+  if (typeof error?.body === 'string' && error.body.trim().startsWith('{')) {
+    try {
+      const parsed = JSON.parse(error.body);
+      if (typeof parsed?.error?.status === 'string') return parsed.error.status;
+    } catch { /* Ignore non-JSON error payloads. */ }
+  }
+  return undefined;
 }
 
 export function createTutorHandler(readEnvironment) {
@@ -99,55 +129,87 @@ export function createTutorHandler(readEnvironment) {
       ...(lastCompletedTurn >= 0 ? messages.slice(0, lastCompletedTurn + 1) : []),
       latestMessage,
     ];
-    const contents = contextMessages.map((item) => ({
-      role: item.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: item.content }],
-    }));
-    if (image) contents.at(-1)?.parts.push({ inline_data: { mime_type: image.mimeType, data: image.data } });
+    const inputSteps = contextMessages.map((item, index) => {
+      const isLast = index === contextMessages.length - 1;
+      const parts = [{ type: 'text', text: item.content }];
+      if (isLast && image) {
+        parts.push({ type: 'image', data: image.data, mime_type: image.mimeType });
+      }
+      return {
+        type: item.role === 'assistant' ? 'model_output' : 'user_input',
+        content: parts,
+      };
+    });
 
-    const baseGenerationConfig = { maxOutputTokens: 1_400 };
+    const ai = new GoogleGenAI({ apiKey });
+    const hydrogenThinkingLevel = HIGH_THINKING_MODES.has(payload.mode) ? 'high' : 'medium';
     const modelCandidates = [
-      { model: 'gemini-3.5-flash-lite', thinkingConfig: { thinkingLevel: 'minimal' } },
-      { model: 'gemini-2.5-flash', thinkingConfig: { thinkingBudget: 0 } },
-      { model: 'gemini-2.5-flash-lite', thinkingConfig: { thinkingBudget: 0 } },
+      { model: 'gemini-4-hydrogen', thinkingLevel: hydrogenThinkingLevel },
+      { model: 'gemini-3.5-flash-lite', thinkingLevel: 'low' },
     ];
     const requestDeadline = Date.now() + 45_000;
-    let upstream = null;
+    let interaction = null;
+    let lastHttpError = null;
     let requestError = null;
 
     for (let attempt = 0; attempt < modelCandidates.length; attempt += 1) {
       const candidate = modelCandidates[attempt];
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${candidate.model}:generateContent`;
-      const body = JSON.stringify({
-        systemInstruction: { parts: [{ text: instructions }] },
-        contents,
-        generationConfig: {
-          ...baseGenerationConfig,
-          thinkingConfig: candidate.thinkingConfig,
-        },
-      });
-      const timeoutMs = Math.min(15_000, requestDeadline - Date.now());
+      const timeoutMs = Math.min(20_000, requestDeadline - Date.now());
       if (timeoutMs <= 0) break;
       try {
-        upstream = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'x-goog-api-key': apiKey, 'Content-Type': 'application/json' },
-          signal: AbortSignal.timeout(timeoutMs),
-          body,
-        });
-        const fallbackOnStatus = upstream.status === 503 || upstream.status === 404 || upstream.status === 429;
-        if (!fallbackOnStatus || attempt >= modelCandidates.length - 1) break;
-        console.warn(`[tutor] ${candidate.model} returned ${upstream.status}; falling back to ${modelCandidates[attempt + 1].model}.`);
-        try { await upstream.body?.cancel(); } catch {}
-        upstream = null;
+        interaction = await ai.interactions.create(
+          {
+            model: candidate.model,
+            system_instruction: instructions,
+            input: inputSteps,
+            store: false,
+            generation_config: {
+              max_output_tokens: HYDROGEN_MAX_OUTPUT_TOKENS,
+              thinking_level: candidate.thinkingLevel,
+            },
+          },
+          {
+            retries: { strategy: 'none' },
+            timeout_ms: timeoutMs,
+          },
+        );
+        lastHttpError = null;
+        break;
       } catch (error) {
+        const status = typeof error?.statusCode === 'number'
+          ? error.statusCode
+          : typeof error?.status === 'number'
+            ? error.status
+            : null;
+        if (status !== null) {
+          lastHttpError = { status, providerStatus: getProviderStatus(error) };
+          const fallbackOnStatus = status === 503 || status === 404 || status === 429;
+          if (fallbackOnStatus && attempt < modelCandidates.length - 1) {
+            console.warn(`[tutor] ${candidate.model} returned ${status}; falling back to ${modelCandidates[attempt + 1].model}.`);
+            continue;
+          }
+          break;
+        }
+
         requestError = error;
-        const retryable = error?.name === 'TimeoutError' || error?.name === 'AbortError' || error instanceof TypeError;
-        const causeCode = error?.cause?.code;
+        const innerCause = error?.cause?.cause || error?.cause;
+        const rawName = innerCause?.name || error?.name || 'UnknownError';
+        const errorName = rawName === 'ConnectionError' && innerCause instanceof TypeError ? 'TypeError' : rawName;
+        const timedOut = [
+          'TimeoutError',
+          'RequestTimeoutError',
+          'APIConnectionTimeoutError',
+          'AbortError',
+          'RequestAbortedError',
+        ].includes(error?.name) || ['TimeoutError', 'AbortError'].includes(innerCause?.name);
+        const retryable = timedOut
+          || ['APIConnectionError', 'ConnectionError', 'TypeError', 'UnexpectedClientError'].includes(error?.name)
+          || innerCause instanceof TypeError;
+        const causeCode = innerCause?.code || error?.cause?.code;
         console.error('[tutor] Gemini connection failed', {
           attempt: attempt + 1,
           model: candidate.model,
-          errorName: error?.name || 'UnknownError',
+          errorName,
           ...(typeof causeCode === 'string' ? { causeCode } : {}),
         });
         if (attempt >= 1 || !retryable || Date.now() >= requestDeadline) break;
@@ -155,8 +217,23 @@ export function createTutorHandler(readEnvironment) {
       }
     }
 
-    if (!upstream) {
-      const timedOut = requestError?.name === 'TimeoutError' || requestError?.name === 'AbortError';
+    if (lastHttpError) {
+      console.error('[tutor] Gemini returned an error response', {
+        httpStatus: lastHttpError.status,
+        ...(lastHttpError.providerStatus ? { providerStatus: lastHttpError.providerStatus } : {}),
+      });
+      return json({ error: geminiStatusError(lastHttpError.status) }, lastHttpError.status === 429 ? 429 : 502);
+    }
+
+    if (!interaction) {
+      const innerCause = requestError?.cause?.cause || requestError?.cause;
+      const timedOut = [
+        'TimeoutError',
+        'RequestTimeoutError',
+        'APIConnectionTimeoutError',
+        'AbortError',
+        'RequestAbortedError',
+      ].includes(requestError?.name) || ['TimeoutError', 'AbortError'].includes(innerCause?.name);
       return json({
         error: timedOut
           ? 'Gemini took too long to respond. Try again shortly; the service may be busy.'
@@ -164,20 +241,7 @@ export function createTutorHandler(readEnvironment) {
       }, timedOut ? 504 : 502);
     }
 
-    const data = await upstream.json().catch(() => null);
-    if (!upstream.ok) {
-      const providerStatus = typeof data?.error?.status === 'string' ? data.error.status : undefined;
-      console.error('[tutor] Gemini returned an error response', {
-        httpStatus: upstream.status,
-        ...(providerStatus ? { providerStatus } : {}),
-      });
-      return json({ error: geminiStatusError(upstream.status) }, upstream.status === 429 ? 429 : 502);
-    }
-    if (!data) {
-      console.error('[tutor] Gemini returned a non-JSON response.');
-      return json({ error: 'Gemini returned an unreadable response. Please try again.' }, 502);
-    }
-    const answer = (data.candidates?.[0]?.content?.parts || []).map((item) => item.text || '').filter(Boolean).join('\n').trim();
+    const answer = (interaction.output_text || extractTextFromSteps(interaction.steps)).trim();
     if (!answer) return json({ error: 'Gemini returned an empty answer. Try rephrasing the question.' }, 502);
     return json({ answer });
   };
