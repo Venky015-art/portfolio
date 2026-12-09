@@ -696,7 +696,6 @@ function App() {
       ? 'Signed out. Your latest progress is saved on this device but could not sync to the account.'
       : 'Signed out. This device copy of your progress is still available.');
   };
-  const retrySync = () => setSyncRetry((current) => current + 1);
 
   const activeErrorKey = `${view}:${learnTab}:${practiceTab}:${planTab}`;
   const learnTabs = [
@@ -881,7 +880,7 @@ function App() {
       <MobileNav view={view} onNavigate={navigate} />
     </div>
     )}
-    <AnimatePresence>{modal && <Modal modal={modal} saved={saved} session={session} cloudConfigured={supabaseConfigured} syncStatus={syncStatus} syncError={syncError} onClose={() => setModal(null)} onSignIn={signIn} onSignUp={signUp} onResetPassword={resetPassword} onSignOut={signOut} onRetrySync={retrySync} onManualTimerChange={setManualTimerRunning} onStudyDone={(minutes) => { setSaved((current) => ({ ...current, studiedMinutes: current.studiedMinutes + minutes, studySessions: [...current.studySessions, { date: dayKey(new Date()), minutes, subjectId: modal.subjectId, topic: modal.topic }] })); setNotice(`${minutes} focused minutes added to your progress.`); setModal(null); }} onTestDone={finishTest} onNextTest={(test) => setModal({ type: 'test', test })} />}</AnimatePresence>
+    <AnimatePresence>{modal && <Modal modal={modal} saved={saved} session={session} cloudConfigured={supabaseConfigured} syncStatus={syncStatus} syncError={syncError} onClose={() => setModal(null)} onSignIn={signIn} onSignUp={signUp} onResetPassword={resetPassword} onSignOut={signOut} onManualTimerChange={setManualTimerRunning} onStudyDone={(minutes) => { setSaved((current) => ({ ...current, studiedMinutes: current.studiedMinutes + minutes, studySessions: [...current.studySessions, { date: dayKey(new Date()), minutes, subjectId: modal.subjectId, topic: modal.topic }] })); setNotice(`${minutes} focused minutes added to your progress.`); setModal(null); }} onTestDone={finishTest} onNextTest={(test) => setModal({ type: 'test', test })} />}</AnimatePresence>
     <AnimatePresence>{notice && <motion.div className="toast" role="status" initial={{ opacity: 0, y: 10, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 8, scale: 0.97 }} transition={{ duration: 0.22, ease: EASE_OUT_EXPO }}><span className="toast-dot" />{notice}<button onClick={() => setNotice('')} aria-label="Dismiss"><Icon name="close" size={15} /></button></motion.div>}</AnimatePresence>
     </MotionConfig>
   );
@@ -1206,8 +1205,8 @@ function DailyQuestion({saved,onNotice,onAnswer}) {
 
 function MobileNav({view,onNavigate}) { return <nav className="mobile-bottom-nav" aria-label="Mobile navigation">{[{id:'home',label:'Home',icon:'grid'},{id:'learn',label:'Learn',icon:'book'},{id:'practice',label:'Practice',icon:'timer'},{id:'plan',label:'Progress',icon:'chart'}].map((item)=>{ const isActive = view === item.id; return <button key={item.id} className={isActive?'active':''} onClick={()=>onNavigate(item.id)}>{isActive && <motion.span className="mobile-nav-pill" layoutId="mobile-nav-pill" transition={SPRING_SNAPPY} aria-hidden="true" />}<Icon name={item.icon} size={18}/><span>{item.label}</span></button>; })}</nav>; }
 
-function Modal({ modal, saved, session, cloudConfigured, syncStatus, syncError, onClose, onSignIn, onSignUp, onResetPassword, onSignOut, onRetrySync, onManualTimerChange, onStudyDone, onTestDone, onNextTest }) {
-  if (modal.type === 'account') return <AccountModal session={session} cloudConfigured={cloudConfigured} syncStatus={syncStatus} syncError={syncError} onClose={onClose} onSignIn={onSignIn} onSignUp={onSignUp} onResetPassword={onResetPassword} onSignOut={onSignOut} onRetrySync={onRetrySync} />;
+function Modal({ modal, saved, session, cloudConfigured, syncStatus, syncError, onClose, onSignIn, onSignUp, onResetPassword, onSignOut, onManualTimerChange, onStudyDone, onTestDone, onNextTest }) {
+  if (modal.type === 'account') return <AccountModal session={session} cloudConfigured={cloudConfigured} syncStatus={syncStatus} syncError={syncError} onClose={onClose} onSignIn={onSignIn} onSignUp={onSignUp} onResetPassword={onResetPassword} onSignOut={onSignOut} />;
   if (modal.type==='video') return <VideoModal video={modal.video} onClose={onClose} />;
   if (modal.type==='note') return <PopulatedNoteModal {...modal} saved={saved} onClose={onClose} />;
   if (modal.type==='study') return <StudyModal subject={subjects.find((item)=>item.id===modal.subjectId)||subjects[0]} topic={modal.topic} onClose={onClose} onDone={onStudyDone} onRunningChange={onManualTimerChange}/>;
@@ -1216,7 +1215,7 @@ function Modal({ modal, saved, session, cloudConfigured, syncStatus, syncError, 
   return null;
 }
 
-function AccountModal({ session, cloudConfigured, syncStatus, syncError, onClose, onSignIn, onSignUp, onResetPassword, onSignOut, onRetrySync }) {
+function AccountModal({ session, cloudConfigured, syncStatus, syncError, onClose, onSignIn, onSignUp, onResetPassword, onSignOut }) {
   const [mode, setMode] = useState('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -1258,7 +1257,7 @@ function AccountModal({ session, cloudConfigured, syncStatus, syncError, onClose
         : syncStatus === 'saved' ? 'Your preparation is synced and ready on your other devices.'
           : syncStatus === 'offline' ? 'You are offline. Changes stay saved on this device and will sync when you reconnect.'
             : 'Cloud sync needs attention. Your local progress is still safe on this device.';
-    return <div className="modal-backdrop" onMouseDown={closeOnBackdrop}><section className="modal account-modal" role="dialog" aria-modal="true" aria-labelledby="account-title"><div className="modal-top"><span className="modal-brand"><i><Icon name="user" size={13}/></i> ACCOUNT SYNC</span><button className="icon-action" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><div className="account-modal-body"><Eyebrow>YOUR ACCOUNT</Eyebrow><h2 id="account-title">Continue where you left off</h2><p className="account-email">{session.user.email}</p><div className={`account-sync-state sync-${syncStatus}`}><span><Icon name={syncStatus === 'saved' ? 'check' : syncStatus === 'error' ? 'close' : 'timer'} size={17}/></span><div><strong>{statusCopy}</strong>{syncError && <small>{syncError}</small>}</div></div><p className="account-sync-details">Your syllabus progress, study sessions, bookmarks, mock results, planner, and notes sync to this account.</p><button className="button button-outline full-button" onClick={onRetrySync} disabled={syncStatus === 'loading' || syncStatus === 'saving'}>Sync now <Icon name="arrow" size={14}/></button><button className="button button-quiet full-button" onClick={async () => { setWorking(true); setError(''); try { await onSignOut(); } catch (signOutError) { setError(signOutError.message || 'Could not save and sign out. Please try again.'); } finally { setWorking(false); } }} disabled={working || syncStatus === 'loading'}>{working ? 'Saving…' : 'Sign out'}</button>{error && <p className="account-form-error" role="alert">{error}</p>}</div></section></div>;
+    return <div className="modal-backdrop" onMouseDown={closeOnBackdrop}><section className="modal account-modal" role="dialog" aria-modal="true" aria-labelledby="account-title"><div className="modal-top"><span className="modal-brand"><i><Icon name="user" size={13}/></i> ACCOUNT SYNC</span><button className="icon-action" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><div className="account-modal-body"><Eyebrow>YOUR ACCOUNT</Eyebrow><h2 id="account-title">Continue where you left off</h2><p className="account-email">{session.user.email}</p><div className={`account-sync-state sync-${syncStatus}`}><span><Icon name={syncStatus === 'saved' ? 'check' : syncStatus === 'error' ? 'close' : 'timer'} size={17}/></span><div><strong>{statusCopy}</strong>{syncError && <small>{syncError}</small>}</div></div><p className="account-sync-details">Your syllabus progress, study sessions, bookmarks, mock results, planner, and notes load and sync automatically for this account.</p><button className="button button-outline full-button" onClick={async () => { setWorking(true); setError(''); try { await onSignOut(); } catch (signOutError) { setError(signOutError.message || 'Could not save and sign out. Please try again.'); } finally { setWorking(false); } }} disabled={working || syncStatus === 'loading'}>{working ? 'Saving…' : 'Sign out'}</button>{error && <p className="account-form-error" role="alert">{error}</p>}</div></section></div>;
   }
 
   const formTitle = mode === 'signup' ? 'Create your study account' : mode === 'reset' ? 'Reset your password' : 'Sign in to your study account';
