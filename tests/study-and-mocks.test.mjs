@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { noteKinds, pyqPdfUrl, resources, subjects } from '../src/data/study.js';
+import { pyqPdfUrl, resources, subjects } from '../src/data/study.js';
 import { generateMockQuestionSet, SUBJECT_TEST_SET_COUNT } from '../src/data/mockTests.js';
 import { pyqQuestions } from '../src/data/pyqQuestions.js';
 
@@ -88,7 +88,9 @@ test('pyqPdfUrl returns a direct PDF link instead of docs.google.com viewer', ()
   assert.ok(!url.includes('docs.google.com/viewer'));
 });
 
-test('concept notes label replaces misleading handwritten label', () => {
-  const concept = noteKinds.find((kind) => kind.id === 'handwritten');
-  assert.equal(concept?.label, 'Concept notes');
+test('every syllabus subject has free learning resources and video links', () => {
+  subjects.forEach((subject) => {
+    const matches = resources.filter((item) => item.subject === subject.name);
+    assert.ok(matches.length >= 1, `Expected at least 1 learning resource for ${subject.name}`);
+  });
 });

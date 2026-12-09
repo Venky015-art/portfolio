@@ -496,7 +496,7 @@ export function LandingPage({
               <ul>
                 <li>10-subject EC 2027 syllabus roadmap</li>
                 <li>2007–2026 in-browser PYQ PDF viewer</li>
-                <li>Concept notes & formula flashcards</li>
+                <li>Video library & formula flashcards</li>
               </ul>
               <button type="button" className="lux-btn-bordered full" onClick={() => onEnterWorkspace('pyq')}>
                 Open Archive
@@ -595,7 +595,7 @@ export function LandingPage({
           <div className="lux-footer-col">
             <h4>Curriculum</h4>
             <button type="button" onClick={() => onEnterWorkspace('syllabus')}>Syllabus Roadmap</button>
-            <button type="button" onClick={() => onEnterWorkspace('notes')}>Concept Notes</button>
+            <button type="button" onClick={() => onEnterWorkspace('resources')}>Video Library</button>
             <button type="button" onClick={() => onEnterWorkspace('formulas')}>Formula Book</button>
           </div>
 
