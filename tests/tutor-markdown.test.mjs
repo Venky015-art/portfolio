@@ -42,6 +42,7 @@ test('renders inline and display math as readable equations', () => {
     { type: 'text', value: '.' },
   ]);
   assert.equal(formatTutorMath('V = I \\cdot R'), 'V = I · R');
+  assert.equal(formatTutorMath('f_s \\ge 2f_m \\le f_0'), 'fₛ ≥ 2fₘ ≤ f₀');
   assert.equal(formatTutorMath('V_1 = \\frac{1}{2}x^2'), 'V₁ = (1)/(2)x²');
   const blocks = parseTutorMarkdown('The relation is $V = IR$.\n\n$$V \\propto I$$');
   assert.deepEqual(blocks.map((block) => block.type), ['paragraph', 'math-block']);
